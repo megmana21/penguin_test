@@ -1,5 +1,5 @@
 // ============================================================================
-// CÁ CỦA TAO! — 3D Isometric Tilting Iceberg Prototype
+// CÁ CỦA TAO! — 3D Isometric Tilting Iceberg Prototype (JUICED EDITION)
 // Core Rule (Kiểu A — 1 nút thông minh):
 //   - Đang ôm cá  -> SPACE / Click để TUNG CÁ lên trời
 //   - Rảnh tay    -> SPACE / Click để VỖ CÁNH TÁT địch
@@ -21,15 +21,16 @@ const CONFIG = {
   PLAYER_ACCEL_FREE: 34,
   PLAYER_MAX_SPEED_HOLD: 5.0,
   PLAYER_MAX_SPEED_FREE: 6.4,
-  PLAYER_FRICTION: 0.04, // slippery ice!
+  PLAYER_FRICTION: 0.04,
   SLAP_RANGE: 2.35,
   SLAP_COOLDOWN: 0.24,
 
   // Fish
   FISH_TOSS_VY: 11.4,
   FISH_GRAVITY: 11.2,
-  FISH_CATCH_RADIUS: 1.15,
+  FISH_CATCH_RADIUS: 1.18,
   FISH_LOOSE_SLIDE: 16.5,
+  GOLDEN_COMBO_THRESHOLD: 3,
 
   // Enemies
   PENGUIN_WEIGHT: 0.95,
@@ -40,6 +41,7 @@ const CONFIG = {
 // ============ DOM REFS ============
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+const panicVignette = document.getElementById('panicVignette');
 const scoreVal = document.getElementById('scoreVal');
 const bestVal = document.getElementById('bestVal');
 const comboPill = document.getElementById('comboPill');
@@ -63,10 +65,13 @@ const goScore = document.getElementById('goScore');
 const goBest = document.getElementById('goBest');
 const goKOs = document.getElementById('goKOs');
 
-// ============ PROCEDURAL WEB AUDIO SFX ============
+// ============ PROCEDURAL SLAPSTICK WEB AUDIO SFX ============
 const SFX = (() => {
   let audioCtx = null;
   let muted = false;
+  let lastSkidTime = 0;
+  let lastCreakTime = 0;
+  const SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
   function ensure() {
     if (muted) return null;
@@ -80,10 +85,10 @@ const SFX = (() => {
     return audioCtx;
   }
 
-  function tone(freqStart, freqEnd, dur, type = 'sine', gain = 0.16) {
+  function tone(freqStart, freqEnd, dur, type = 'sine', gain = 0.16, delay = 0) {
     const c = ensure();
     if (!c) return;
-    const now = c.currentTime;
+    const now = c.currentTime + delay;
     const osc = c.createOscillator();
     const g = c.createGain();
     osc.type = type;
@@ -97,10 +102,10 @@ const SFX = (() => {
     osc.stop(now + dur);
   }
 
-  function noise(dur, gain = 0.14, filterFreq = 900) {
+  function noise(dur, gain = 0.14, filterFreq = 900, delay = 0) {
     const c = ensure();
     if (!c) return;
-    const now = c.currentTime;
+    const now = c.currentTime + delay;
     const bufSize = Math.floor(c.sampleRate * dur);
     const buf = c.createBuffer(1, bufSize, c.sampleRate);
     const data = buf.getChannelData(0);
@@ -124,31 +129,68 @@ const SFX = (() => {
       muted = !muted;
       soundBtn.textContent = muted ? '🔇' : '🔊';
     },
-    toss() { tone(320, 760, 0.16, 'triangle', 0.16); },
-    catchFish(combo) {
-      const base = 480 + Math.min(combo, 5) * 70;
-      tone(base, base * 1.35, 0.12, 'sine', 0.15);
-      setTimeout(() => tone(base * 1.35, base * 1.65, 0.14, 'triangle', 0.12), 55);
+    toss(combo = 0) {
+      const base = 320 + Math.min(combo, 6) * 45;
+      tone(base, base * 2.25, 0.16, 'triangle', 0.16);
+    },
+    catchFish(combo = 0) {
+      const note = SCALE[Math.min(combo, SCALE.length - 1)];
+      tone(note, note * 1.18, 0.11, 'sine', 0.16);
+      tone(note * 1.25, note * 1.5, 0.14, 'triangle', 0.13, 0.055);
+    },
+    goldenWave() {
+      tone(523.25, 659.25, 0.16, 'triangle', 0.15, 0);
+      tone(659.25, 783.99, 0.16, 'triangle', 0.15, 0.06);
+      tone(783.99, 1046.5, 0.24, 'sine', 0.18, 0.12);
     },
     slap() {
-      noise(0.11, 0.22, 1400);
-      tone(220, 95, 0.09, 'square', 0.12);
+      noise(0.11, 0.24, 1550);
+      tone(240, 88, 0.09, 'square', 0.12);
     },
-    whiff() { noise(0.07, 0.08, 700); },
+    quack(pitchMul = 1) {
+      const f = (460 + Math.random() * 220) * pitchMul;
+      tone(f, f * 0.68, 0.09, 'sawtooth', 0.09, 0.02);
+      tone(f * 0.85, f * 1.25, 0.08, 'triangle', 0.08, 0.08);
+    },
+    boing() {
+      tone(110, 290, 0.12, 'sine', 0.22);
+      tone(290, 140, 0.16, 'sine', 0.16, 0.09);
+      noise(0.08, 0.14, 480);
+    },
+    whiff() { noise(0.07, 0.08, 720); },
     heavyThud() {
-      tone(130, 52, 0.18, 'triangle', 0.22);
-      noise(0.1, 0.15, 420);
+      tone(135, 48, 0.2, 'triangle', 0.22);
+      noise(0.12, 0.16, 400);
     },
-    splash() { noise(0.26, 0.18, 650); },
-    flop() { tone(240, 170, 0.07, 'sine', 0.09); },
+    splash(big = false) {
+      noise(big ? 0.34 : 0.24, big ? 0.24 : 0.17, big ? 520 : 720);
+      tone(big ? 160 : 240, 65, 0.16, 'sine', 0.09);
+    },
+    skid() {
+      const now = performance.now();
+      if (now - lastSkidTime < 190) return;
+      lastSkidTime = now;
+      noise(0.09, 0.065, 2800);
+    },
+    creak() {
+      const now = performance.now();
+      if (now - lastCreakTime < 1400) return;
+      lastCreakTime = now;
+      tone(92, 66, 0.24, 'sawtooth', 0.055);
+    },
+    heartbeat() {
+      tone(78, 48, 0.11, 'sine', 0.13);
+      tone(72, 44, 0.1, 'sine', 0.1, 0.13);
+    },
+    flop() { tone(250, 160, 0.07, 'sine', 0.09); },
     screech() {
-      tone(1250, 920, 0.18, 'sawtooth', 0.09);
-      setTimeout(() => tone(1350, 880, 0.22, 'sawtooth', 0.08), 160);
+      tone(1280, 910, 0.17, 'sawtooth', 0.09);
+      tone(1390, 860, 0.22, 'sawtooth', 0.08, 0.15);
     },
-    bump() { tone(190, 80, 0.18, 'sawtooth', 0.15); },
+    bump() { tone(195, 78, 0.18, 'sawtooth', 0.15); },
     lose() {
-      tone(360, 140, 0.35, 'sawtooth', 0.16);
-      setTimeout(() => noise(0.35, 0.2, 500), 80);
+      tone(380, 120, 0.42, 'sawtooth', 0.17);
+      noise(0.38, 0.22, 480, 0.06);
     },
   };
 })();
@@ -202,7 +244,6 @@ function project(cam, p) {
   };
 }
 
-// Convert screen (mx, my) into approximate iceberg local (x, z) for mouse aiming
 function screenToIcePlane(cam, mx, my) {
   const nx = (mx - W * 0.5) / cam.f;
   const ny = -(my - H * 0.52) / cam.f;
@@ -241,20 +282,21 @@ function getIceRadiusAtAngle(theta, scale = 1) {
   return r * CONFIG.ICE_BASE_RADIUS * scale;
 }
 
-function isOnIce(x, z, scale = 1, margin = 0) {
+function getEdgeMargin(x, z, scale = 1) {
   const dist = Math.hypot(x, z);
-  const maxR = getIceRadiusAtAngle(Math.atan2(z, x), scale) + margin;
-  return dist <= maxR;
+  const maxR = getIceRadiusAtAngle(Math.atan2(z, x), scale);
+  return maxR - dist; // > 0 inside, <= 0 outside
 }
 
-// 2-axis iceberg transform: local (lx, ly, lz) -> tilted world (wx, wy, wz)
+function isOnIce(x, z, scale = 1, margin = 0) {
+  return getEdgeMargin(x, z, scale) >= -margin;
+}
+
 function iceToWorld(lx, ly, lz, rx, rz) {
-  // 1. Rotate around Z (roll)
   const cz = Math.cos(rz), sz = Math.sin(rz);
   const x1 = lx * cz - ly * sz;
   const y1 = lx * sz + ly * cz;
   const z1 = lz;
-  // 2. Rotate around X (pitch)
   const cx = Math.cos(rx), sx = Math.sin(rx);
   return [
     x1,
@@ -264,7 +306,7 @@ function iceToWorld(lx, ly, lz, rx, rz) {
 }
 
 // ============ GAME STATE ============
-let state = 'start'; // 'start' | 'playing' | 'gameover'
+let state = 'start'; // 'start' | 'playing' | 'dying' | 'gameover'
 let time = 0;
 let score = 0;
 let best = 0;
@@ -272,8 +314,18 @@ try { best = Number(localStorage.getItem('penguin_fish_best') || 0); } catch (_)
 let totalKOs = 0;
 let juggleKOs = 0;
 let juggleCombo = 0;
+let lastMeltChunkScore = 0;
+
+// Juice & Camera feel
 let shake = 0;
 let hitstop = 0;
+let timeScale = 1.0;
+let slowMoTimer = 0;
+let camZoom = 1.0;
+let camFocusX = 0;
+let camFocusZ = 0.35;
+let heartbeatTimer = 0;
+let pendingGameOver = null;
 
 let iceScale = 1.0;
 let tiltX = 0, tiltZ = 0;
@@ -290,6 +342,9 @@ const player = {
   stunTimer: 0,
   pickupCooldown: 0,
   waddlePhase: 0,
+  squash: 0,      // > 0 wide squash, < 0 tall/forward stretch
+  nearEdge: false,
+  sweatTimer: 0,
   falling: false,
   fallRot: 0,
 };
@@ -301,15 +356,29 @@ const fish = {
   rot: 0,
   flopTimer: 0,
   thief: null,
+  golden: false,
+  trail: [],
 };
 
 let enemies = [];
 let seagull = null;
 let seagullCooldown = 11;
 let spawnTimer = 1.1;
+
+// Juice Visual FX Arrays
 let particles = [];
+let feathers = [];
+let ripples = [];
+let plumes = [];
+let starbursts = [];
+let skidMarks = [];
+let shockwaves = [];
+let iceChunks = [];
 let popups = [];
-let snow = Array.from({ length: 42 }, () => ({
+
+const ORCA_QUOTES = ['10/10!', 'NGON!', 'TÕM ĐẸP!', 'QUÁ ĐÃ!', 'THÊM CON NỮA!'];
+
+let snow = Array.from({ length: 44 }, () => ({
   x: Math.random() * 1400,
   y: Math.random() * 900,
   r: 1.2 + Math.random() * 2.2,
@@ -319,7 +388,7 @@ let snow = Array.from({ length: 42 }, () => ({
 
 const keys = {};
 let mousePos = { x: W * 0.5, y: H * 0.5 };
-let currentCam = makeCamera([0, 11.2, 13.8], [0, -0.4, 0.4], 44);
+let currentCam = makeCamera([0, 11.4, 13.8], [0, -0.45, 0.35], 44);
 
 bestVal.textContent = String(best);
 
@@ -329,8 +398,17 @@ function resetGame(autoPlay = true) {
   totalKOs = 0;
   juggleKOs = 0;
   juggleCombo = 0;
+  lastMeltChunkScore = 0;
+
   shake = 0;
   hitstop = 0;
+  timeScale = 1.0;
+  slowMoTimer = 0;
+  camZoom = 1.0;
+  camFocusX = 0;
+  camFocusZ = 0.35;
+  heartbeatTimer = 0;
+  pendingGameOver = null;
 
   iceScale = 1.0;
   tiltX = 0; tiltZ = 0;
@@ -344,6 +422,8 @@ function resetGame(autoPlay = true) {
   player.slapCooldown = 0;
   player.stunTimer = 0;
   player.pickupCooldown = 0;
+  player.squash = 0;
+  player.nearEdge = false;
   player.falling = false;
   player.fallRot = 0;
 
@@ -352,17 +432,29 @@ function resetGame(autoPlay = true) {
   fish.vx = 0; fish.vy = 0; fish.vz = 0;
   fish.rot = 0;
   fish.thief = null;
+  fish.golden = false;
+  fish.trail = [];
 
   enemies = [];
   seagull = null;
   seagullCooldown = 11.5;
   spawnTimer = 0.9;
+
   particles = [];
+  feathers = [];
+  ripples = [];
+  plumes = [];
+  starbursts = [];
+  skidMarks = [];
+  shockwaves = [];
+  iceChunks = [];
   popups = [];
 
   scoreVal.textContent = '0';
   comboPill.classList.add('hidden');
   warningBanner.classList.add('hidden');
+  panicVignette.style.opacity = '0';
+  panicVignette.classList.remove('golden');
   startOverlay.classList.toggle('hidden', autoPlay);
   gameOverOverlay.classList.add('hidden');
   updateActionBanner();
@@ -376,37 +468,156 @@ function addScore(pts) {
     bestVal.textContent = String(best);
     try { localStorage.setItem('penguin_fish_best', String(best)); } catch (_) {}
   }
+  // Break off a visible drifting ice chunk every 6 points!
+  if (score - lastMeltChunkScore >= 6 && iceScale > CONFIG.ICE_MIN_SCALE + 0.01) {
+    lastMeltChunkScore = score;
+    spawnBrokenIceChunk();
+  }
 }
 
-function addPopup(lx, ly, lz, text, color = '#fbbf24') {
-  popups.push({ lx, ly, lz, text, color, life: 0.95, maxLife: 0.95 });
+function triggerSlowMo(duration = 0.26, scale = 0.36) {
+  slowMoTimer = Math.max(slowMoTimer, duration);
+  timeScale = Math.min(timeScale, scale);
 }
 
-function addSplash(wx, wy, wz, count = 12, color = '#e0f2fe') {
+function addPopup(lx, ly, lz, text, color = '#fbbf24', big = false) {
+  popups.push({ lx, ly, lz, text, color, big, life: big ? 1.15 : 0.92, maxLife: big ? 1.15 : 0.92 });
+}
+
+function addStarburst(lx, ly, lz, color = '#fef08a', size = 1.0) {
+  starbursts.push({ lx, ly, lz, color, size, life: 0.24, maxLife: 0.24, rot: Math.random() * Math.PI });
+}
+
+function addFeathers(lx, ly, lz, count = 8) {
+  const w = iceToWorld(lx, ly, lz, tiltX, tiltZ);
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = 1.4 + Math.random() * 3.4;
-    particles.push({
-      x: wx, y: wy, z: wz,
+    const sp = 1.5 + Math.random() * 3.8;
+    feathers.push({
+      x: w[0], y: w[1], z: w[2],
       vx: Math.cos(a) * sp,
-      vy: 2.5 + Math.random() * 4.5,
+      vy: 2.2 + Math.random() * 3.4,
       vz: Math.sin(a) * sp,
-      r: 0.1 + Math.random() * 0.14,
-      life: 0.5 + Math.random() * 0.3,
-      color,
+      rot: Math.random() * Math.PI * 2,
+      rotSpd: (Math.random() - 0.5) * 14,
+      dark: Math.random() < 0.48,
+      life: 0.85 + Math.random() * 0.45,
+      maxLife: 1.3,
     });
   }
 }
 
-function triggerGameOver(badgeText, titleText, reasonText) {
-  if (state === 'gameover') return;
-  state = 'gameover';
+function addSplash(wx, wy, wz, count = 12, color = '#e0f2fe', big = false) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = (big ? 2.2 : 1.4) + Math.random() * (big ? 4.4 : 3.2);
+    particles.push({
+      x: wx, y: wy, z: wz,
+      vx: Math.cos(a) * sp,
+      vy: (big ? 4.2 : 2.5) + Math.random() * (big ? 5.2 : 4.2),
+      vz: Math.sin(a) * sp,
+      r: (big ? 0.14 : 0.1) + Math.random() * 0.14,
+      life: 0.52 + Math.random() * 0.3,
+      color,
+    });
+  }
+  // Expanding water ripple rings!
+  ripples.push({ x: wx, z: wz, r: 0.35, maxR: big ? 3.2 : 2.1, life: 0.65, maxLife: 0.65 });
+  if (big) {
+    ripples.push({ x: wx, z: wz, r: 0.15, maxR: 2.3, life: 0.85, maxLife: 0.85 });
+  }
+  // Tall white water plume!
+  plumes.push({ x: wx, z: wz, h: big ? 2.8 : 1.75, w: big ? 0.85 : 0.52, life: 0.38, maxLife: 0.38 });
+}
+
+function addSnowSpray(lx, lz, vx, vz, count = 3) {
+  const w = iceToWorld(lx, 0.12, lz, tiltX, tiltZ);
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: w[0], y: w[1], z: w[2],
+      vx: -vx * 0.3 + (Math.random() - 0.5) * 1.6,
+      vy: 1.1 + Math.random() * 1.6,
+      vz: -vz * 0.3 + (Math.random() - 0.5) * 1.6,
+      r: 0.06 + Math.random() * 0.06,
+      life: 0.32 + Math.random() * 0.18,
+      color: '#ffffff',
+    });
+  }
+}
+
+function spawnBrokenIceChunk() {
+  const a = Math.random() * Math.PI * 2;
+  const r = getIceRadiusAtAngle(a, iceScale);
+  iceChunks.push({
+    x: Math.cos(a) * (r + 0.2),
+    z: Math.sin(a) * (r + 0.2),
+    vx: Math.cos(a) * (0.9 + Math.random() * 0.6),
+    vz: Math.sin(a) * (0.9 + Math.random() * 0.6),
+    size: 0.45 + Math.random() * 0.35,
+    rot: Math.random() * Math.PI,
+    life: 4.0,
+    maxLife: 4.0,
+  });
+  SFX.creak();
+}
+
+function triggerGoldenShockwave(lx, lz) {
+  shockwaves.push({ lx, lz, r: 0.4, maxR: 4.2, life: 0.42, maxLife: 0.42 });
+  SFX.goldenWave();
+  shake = Math.max(shake, 10);
+  camZoom = Math.min(1.12, camZoom + 0.055);
+  addPopup(lx, 2.4, lz, 'SÓNG CÁ VÀNG!!', '#fde047', true);
+
+  for (const e of enemies) {
+    if (e.state !== 'active') continue;
+    const dx = e.x - lx;
+    const dz = e.z - lz;
+    const d = Math.hypot(dx, dz) || 1;
+    if (d < 4.5) {
+      const nx = dx / d, nz = dz / d;
+      if (e.type === 'penguin') {
+        e.state = 'knocked';
+        e.vx = nx * 10.5;
+        e.vz = nz * 10.5;
+        e.vy = 4.4;
+        e.rotSpeed = 12;
+        e.knockedByPlayer = true;
+        addFeathers(e.x, 0.8, e.z, 6);
+        SFX.quack(1.15);
+      } else {
+        e.vx += nx * 6.5;
+        e.vz += nz * 6.5;
+        e.wobbleAmp = 0.45;
+      }
+    }
+  }
+}
+
+// Dramatic 0.75s slow-mo zoom on the disaster before showing the Game Over card!
+function triggerGameOver(badgeText, titleText, reasonText, focusX = 0, focusZ = 0) {
+  if (state === 'dying' || state === 'gameover') return;
+  state = 'dying';
   SFX.lose();
-  shake = 14;
+  shake = 15;
   warningBanner.classList.add('hidden');
-  goBadge.textContent = badgeText;
-  goTitle.textContent = titleText;
-  goReason.textContent = reasonText;
+  pendingGameOver = {
+    timer: 0.75,
+    badgeText,
+    titleText,
+    reasonText,
+    focusX,
+    focusZ,
+  };
+}
+
+function finalizeGameOver() {
+  if (!pendingGameOver) return;
+  const p = pendingGameOver;
+  pendingGameOver = null;
+  state = 'gameover';
+  goBadge.textContent = p.badgeText;
+  goTitle.textContent = p.titleText;
+  goReason.textContent = p.reasonText;
   goScore.textContent = String(score);
   goBest.textContent = String(best);
   goKOs.textContent = String(totalKOs);
@@ -416,8 +627,8 @@ function triggerGameOver(badgeText, titleText, reasonText) {
 function updateActionBanner() {
   if (fish.state === 'held') {
     actionBanner.className = 'action-banner holding';
-    actionIcon.textContent = '🐟';
-    actionTitle.textContent = 'ĐANG ÔM CÁ — KHÔNG ĐÁNH ĐƯỢC!';
+    actionIcon.textContent = fish.golden ? '✨' : '🐟';
+    actionTitle.textContent = fish.golden ? 'CÁ VÀNG — TUNG LÊN ĐỂ PHÁT SÓNG!' : 'ĐANG ÔM CÁ — KHÔNG ĐÁNH ĐƯỢC!';
     actionSub.textContent = 'Bấm SPACE hoặc CLICK để TUNG CÁ lên trời';
   } else if (fish.state === 'airborne') {
     actionBanner.className = 'action-banner free';
@@ -442,9 +653,8 @@ function handleSmartAction(aimWorld = null) {
     resetGame(true);
     return;
   }
-  if (player.falling || player.stunTimer > 0) return;
+  if (state !== 'playing' || player.falling || player.stunTimer > 0) return;
 
-  // Optionally face mouse cursor if clicked
   if (aimWorld) {
     const dx = aimWorld.x - player.x;
     const dz = aimWorld.z - player.z;
@@ -453,24 +663,25 @@ function handleSmartAction(aimWorld = null) {
     }
   }
 
-  // CASE 1: Holding fish -> TOSS IT HIGH INTO THE SKY!
+  // CASE 1: Holding fish -> TOSS IT HIGH!
   if (fish.state === 'held') {
     fish.state = 'airborne';
     fish.x = player.x;
     fish.z = player.z;
     fish.y = 1.05;
+    fish.trail = [];
 
-    // Lead slightly toward center/safe zone + a touch of player velocity so tosses feel awesome
     const toCenterX = -player.x * 0.28;
     const toCenterZ = -player.z * 0.28;
     fish.vx = player.vx * 0.25 + toCenterX;
     fish.vz = player.vz * 0.25 + toCenterZ;
     fish.vy = CONFIG.FISH_TOSS_VY;
     player.pickupCooldown = 0.35;
+    player.squash = -0.32; // tall stretch upward!
     juggleKOs = 0;
 
-    SFX.toss();
-    addPopup(player.x, 1.8, player.z, 'TUNG CÁ!', '#38bdf8');
+    SFX.toss(juggleCombo);
+    addPopup(player.x, 1.85, player.z, fish.golden ? 'TUNG CÁ VÀNG!' : 'TUNG CÁ!', fish.golden ? '#fde047' : '#38bdf8');
     updateActionBanner();
     return;
   }
@@ -478,9 +689,8 @@ function handleSmartAction(aimWorld = null) {
   // CASE 2: Free hands -> FLIPPER SLAP!
   if (player.slapCooldown > 0) return;
 
-  // Smart auto-assist: if no mouse aim, snap toward closest enemy in slap reach
   if (!aimWorld) {
-    let bestD = CONFIG.SLAP_RANGE + 0.5;
+    let bestD = CONFIG.SLAP_RANGE + 0.55;
     let bestEnemy = null;
     for (const e of enemies) {
       if (e.state !== 'active') continue;
@@ -495,24 +705,29 @@ function handleSmartAction(aimWorld = null) {
   player.slapTimer = 0.22;
   player.slapCooldown = CONFIG.SLAP_COOLDOWN;
   player.slapAngle = player.facingAngle;
+  player.squash = 0.34; // snappy lunge squash!
 
-  // Volley bonus: if fish is falling right above you, slapping volleys it back up!
-  if (fish.state === 'airborne' && fish.vy < 0 && fish.y < 1.65) {
+  // Volley bonus: slap fish right before it hits ice to keep juggling!
+  if (fish.state === 'airborne' && fish.vy < 0 && fish.y < 1.75) {
     const fd = Math.hypot(fish.x - player.x, fish.z - player.z);
-    if (fd < CONFIG.FISH_CATCH_RADIUS + 0.45) {
-      fish.vy = CONFIG.FISH_TOSS_VY * 0.96;
-      fish.vx = -fish.x * 0.28;
-      fish.vz = -fish.z * 0.28;
+    if (fd < CONFIG.FISH_CATCH_RADIUS + 0.48) {
+      fish.vy = CONFIG.FISH_TOSS_VY * 0.98;
+      fish.vx = -fish.x * 0.3;
+      fish.vz = -fish.z * 0.3;
       juggleCombo++;
+      if (juggleCombo >= CONFIG.GOLDEN_COMBO_THRESHOLD) fish.golden = true;
       addScore(2);
-      SFX.toss();
-      addPopup(fish.x, 2.0, fish.z, `TUNG TIẾP x${juggleCombo}!`, '#fde047');
+      SFX.toss(juggleCombo);
+      addStarburst(fish.x, fish.y, fish.z, '#fde047', 1.0);
+      addPopup(fish.x, 2.2, fish.z, `TUNG NỐI x${juggleCombo}!`, '#fde047', true);
       comboVal.textContent = `x${juggleCombo}`;
       comboPill.classList.remove('hidden');
+      camZoom = Math.min(1.1, camZoom + 0.035);
     }
   }
 
   let hitAny = false;
+  let hitCount = 0;
   const fx = Math.cos(player.slapAngle);
   const fz = Math.sin(player.slapAngle);
 
@@ -521,68 +736,82 @@ function handleSmartAction(aimWorld = null) {
     const dx = e.x - player.x;
     const dz = e.z - player.z;
     const dist = Math.hypot(dx, dz);
-    const reach = CONFIG.SLAP_RANGE + (e.type === 'seal' ? 0.55 : 0.15);
+    const reach = CONFIG.SLAP_RANGE + (e.type === 'seal' ? 0.55 : 0.18);
     if (dist > reach) continue;
 
-    // Generous 180-deg front cone OR point-blank 360-deg hit
     const dirDot = dist > 0.01 ? (dx * fx + dz * fz) / dist : 1;
     if (dirDot < -0.15 && dist > 1.05) continue;
 
     hitAny = true;
+    hitCount++;
     const nx = dist > 0.01 ? dx / dist : fx;
     const nz = dist > 0.01 ? dz / dist : fz;
 
     if (e.type === 'penguin') {
-      // If this thief was carrying our fish, pop the fish safely into the air!
+      // Clutch rescue from thief penguin!
       if (fish.state === 'stolen' && fish.thief === e) {
         fish.state = 'airborne';
         fish.thief = null;
-        fish.x = e.x; fish.z = e.z; fish.y = 1.2;
-        fish.vy = 9.2;
+        fish.x = e.x; fish.z = e.z; fish.y = 1.25;
+        fish.vy = 9.4;
         fish.vx = -e.x * 0.45;
         fish.vz = -e.z * 0.45;
-        addPopup(e.x, 2.2, e.z, 'CỨU CÁ ĐỈNH!', '#4ade80');
+        triggerSlowMo(0.28, 0.35);
+        addStarburst(e.x, 1.2, e.z, '#4ade80', 1.45);
+        addPopup(e.x, 2.4, e.z, 'CỨU CÁ THẦN SẦU!', '#4ade80', true);
         updateActionBanner();
+      } else {
+        addStarburst(e.x, 0.9, e.z, '#fef08a', 1.05);
+        const words = ['BỐP!', 'QUẠC!', 'NOOT!', 'CHÁT!'];
+        addPopup(e.x, 1.6, e.z, words[Math.floor(Math.random() * words.length)], '#fb923c');
       }
 
       e.state = 'knocked';
-      e.vx = nx * 11.5;
-      e.vz = nz * 11.5;
-      e.vy = 4.6;
-      e.rotSpeed = 12;
+      e.vx = nx * 12.0;
+      e.vz = nz * 12.0;
+      e.vy = 4.9;
+      e.rotSpeed = 13;
       e.knockedByPlayer = true;
-      hitstop = 0.035;
-      shake = 8;
+      addFeathers(e.x, 0.8, e.z, 9);
+      hitstop = 0.042;
+      shake = 9;
+      camZoom = Math.min(1.11, camZoom + 0.045);
       SFX.slap();
-      const words = ['BỐP!', 'QUẠC!', 'NOOT!', 'CHÁT!'];
-      addPopup(e.x, 1.5, e.z, words[Math.floor(Math.random() * words.length)], '#fb923c');
+      SFX.quack(0.9 + Math.random() * 0.35);
     } else if (e.type === 'seal') {
-      // Chubby Seal takes heavy shoves!
       e.hp -= 1;
-      e.squash = 0.35;
-      const shove = e.hp <= 0 ? 10.5 : 6.6;
+      e.wobbleAmp = 0.52;
+      e.wobblePhase = 0;
+      e.shockTimer = 0.45;
+      const shove = e.hp <= 0 ? 11.0 : 6.8;
       e.vx = nx * shove;
       e.vz = nz * shove;
-      e.vy = e.hp <= 0 ? 3.2 : 1.5;
+      e.vy = e.hp <= 0 ? 3.5 : 1.7;
       if (e.hp <= 0) {
         e.state = 'knocked';
-        e.rotSpeed = 6;
+        e.rotSpeed = 6.5;
         e.knockedByPlayer = true;
-        addPopup(e.x, 1.8, e.z, 'ĐẨY BAY HẢI CẨU!', '#facc15');
+        addStarburst(e.x, 1.1, e.z, '#facc15', 1.5);
+        addPopup(e.x, 2.0, e.z, 'BAY HẢI CẨU!', '#facc15', true);
+        camZoom = Math.min(1.12, camZoom + 0.06);
       } else {
-        addPopup(e.x, 1.6, e.z, `BỤP! (${e.hp} phát nữa)`, '#fde68a');
+        addStarburst(e.x, 0.9, e.z, '#fde68a', 1.1);
+        addPopup(e.x, 1.7, e.z, `BOING! (${e.hp} phát nữa)`, '#fde68a');
+        camZoom = Math.min(1.08, camZoom + 0.03);
       }
-      // Small recoil on player from hitting chubby seal
       player.vx -= nx * 2.2;
       player.vz -= nz * 2.2;
-      hitstop = 0.04;
-      shake = 10;
-      SFX.heavyThud();
+      hitstop = 0.05;
+      shake = 11;
+      SFX.boing();
     }
   }
 
+  if (hitCount >= 2) {
+    addPopup(player.x, 2.5, player.z, `TÁT ĐÔI x${hitCount}!!`, '#fde047', true);
+  }
+
   if (!hitAny) {
-    // Tiny lunge forward on whiff
     player.vx += fx * 2.4;
     player.vz += fz * 2.4;
     SFX.whiff();
@@ -636,7 +865,7 @@ function spawnEnemy() {
 
   enemies.push({
     type: isSeal ? 'seal' : 'penguin',
-    state: 'telegraph', // 'telegraph' -> 'leap' -> 'active' -> 'knocked'
+    state: 'telegraph',
     t: isSeal ? 0.85 : 0.65,
     angle,
     x: Math.cos(angle) * spawnR,
@@ -649,7 +878,9 @@ function spawnEnemy() {
     landZ: Math.sin(angle) * (edgeR - (isSeal ? 0.95 : 0.65)),
     facingAngle: angle + Math.PI,
     hp: isSeal ? 2 : 1,
-    squash: 0,
+    wobbleAmp: 0,
+    wobblePhase: 0,
+    shockTimer: 0,
     rot: 0,
     rotSpeed: 0,
     knockedByPlayer: false,
@@ -658,7 +889,6 @@ function spawnEnemy() {
 }
 
 function spawnSeagull() {
-  // Choose a flight chord passing near center/fish
   const angle = Math.random() * Math.PI * 2;
   const offset = (Math.random() - 0.5) * 2.2;
   const perpX = -Math.sin(angle) * offset;
@@ -666,7 +896,7 @@ function spawnSeagull() {
   const dist = 12.5;
 
   seagull = {
-    phase: 'warn', // 'warn' -> 'swoop'
+    phase: 'warn',
     t: 1.8,
     startX: perpX - Math.cos(angle) * dist,
     startZ: perpZ - Math.sin(angle) * dist,
@@ -684,29 +914,50 @@ function spawnSeagull() {
 }
 
 // ============ UPDATE LOOP ============
-function update(dt) {
-  time += dt;
-
-  // Snowflakes always animate
+function update(rawDt) {
+  // Snowflakes always move in real time
   for (const s of snow) {
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
+    s.x += s.vx * rawDt;
+    s.y += s.vy * rawDt;
     if (s.y > H + 10) { s.y = -10; s.x = Math.random() * W; }
     if (s.x < -10) s.x = W + 10;
   }
 
-  if (shake > 0) shake = Math.max(0, shake - dt * 32);
+  if (shake > 0) shake = Math.max(0, shake - rawDt * 34);
 
-  if (state !== 'playing') {
-    // Gentle idle bobbing in start/gameover screens
+  // Smooth camera zoom & focus recovery
+  if (state === 'dying' && pendingGameOver) {
+    camZoom += (1.28 - camZoom) * Math.min(1, rawDt * 5.5);
+    camFocusX += (pendingGameOver.focusX - camFocusX) * Math.min(1, rawDt * 5.5);
+    camFocusZ += (pendingGameOver.focusZ - camFocusZ) * Math.min(1, rawDt * 5.5);
+    pendingGameOver.timer -= rawDt;
+    if (pendingGameOver.timer <= 0) {
+      finalizeGameOver();
+    }
+  } else {
+    camZoom += (1.0 - camZoom) * Math.min(1, rawDt * 7.0);
+    camFocusX += (0 - camFocusX) * Math.min(1, rawDt * 5.0);
+    camFocusZ += (0.35 - camFocusZ) * Math.min(1, rawDt * 5.0);
+  }
+
+  // Slow-motion timer recovery
+  if (slowMoTimer > 0) {
+    slowMoTimer -= rawDt;
+    if (slowMoTimer <= 0) timeScale = 1.0;
+  }
+  const effectiveScale = state === 'dying' ? 0.28 : timeScale;
+  const dt = rawDt * effectiveScale;
+  time += dt;
+
+  if (state === 'start' || state === 'gameover') {
     tiltX = Math.sin(time * 0.9) * 0.035;
     tiltZ = Math.cos(time * 0.75) * 0.035;
-    updateParticlesAndPopups(dt);
+    updateFX(rawDt);
     return;
   }
 
   if (hitstop > 0) {
-    hitstop -= dt;
+    hitstop -= rawDt;
     return;
   }
 
@@ -714,10 +965,9 @@ function update(dt) {
   const targetScale = Math.max(CONFIG.ICE_MIN_SCALE, 1.0 - score * 0.0045);
   iceScale += (targetScale - iceScale) * Math.min(1, dt * 1.2);
 
-  // 1. 2-Axis Iceberg Tilt Physics (Pitch X & Roll Z)
+  // 1. 2-Axis Iceberg Tilt Physics
   let torqueX = 0;
   let torqueZ = 0;
-
   if (!player.falling) {
     torqueX += player.z * CONFIG.PLAYER_WEIGHT;
     torqueZ += -player.x * CONFIG.PLAYER_WEIGHT;
@@ -736,18 +986,20 @@ function update(dt) {
   tiltX = Math.max(-CONFIG.TILT_MAX, Math.min(CONFIG.TILT_MAX, tiltX + tiltVelX * dt));
   tiltZ = Math.max(-CONFIG.TILT_MAX, Math.min(CONFIG.TILT_MAX, tiltZ + tiltVelZ * dt));
 
-  // Update Tilt Compass HUD dot
+  const tiltMag = Math.hypot(tiltX, tiltZ);
+  if (tiltMag > 0.24) SFX.creak();
+
   const dotX = Math.max(-12, Math.min(12, (-tiltZ / CONFIG.TILT_MAX) * 13));
   const dotY = Math.max(-12, Math.min(12, (tiltX / CONFIG.TILT_MAX) * 13));
   tiltDot.style.transform = `translate(${dotX}px, ${dotY}px)`;
-  const tiltMag = Math.hypot(tiltX, tiltZ);
   tiltDot.style.background = tiltMag > 0.2 ? '#f87171' : '#38bdf8';
 
-  // 2. Player 360° Movement
+  // 2. Player Movement, Skid Marks & Edge Panic
   if (player.slapTimer > 0) player.slapTimer -= dt;
   if (player.slapCooldown > 0) player.slapCooldown -= dt;
   if (player.stunTimer > 0) player.stunTimer -= dt;
   if (player.pickupCooldown > 0) player.pickupCooldown -= dt;
+  player.squash *= Math.pow(0.001, dt);
 
   if (!player.falling) {
     let ix = 0, iz = 0;
@@ -760,25 +1012,35 @@ function update(dt) {
     const accel = holding ? CONFIG.PLAYER_ACCEL_HOLD : CONFIG.PLAYER_ACCEL_FREE;
     const maxSpd = holding ? CONFIG.PLAYER_MAX_SPEED_HOLD : CONFIG.PLAYER_MAX_SPEED_FREE;
 
+    const prevSpd = Math.hypot(player.vx, player.vz);
     if (ix !== 0 || iz !== 0) {
       const l = Math.hypot(ix, iz);
       ix /= l; iz /= l;
+
+      // Detect sharp braking/turning on ice -> snow shavings + skid trail!
+      if (prevSpd > 2.4) {
+        const align = (player.vx * ix + player.vz * iz) / prevSpd;
+        if (align < 0.25) {
+          addSnowSpray(player.x, player.z, player.vx, player.vz, 2);
+          skidMarks.push({ x: player.x, z: player.z, life: 1.6, maxLife: 1.6 });
+          SFX.skid();
+        }
+      }
+
       player.vx += ix * accel * dt;
       player.vz += iz * accel * dt;
       player.facingAngle = Math.atan2(iz, ix);
       player.waddlePhase += dt * (holding ? 11 : 15);
     }
 
-    // Downhill gravity slide from 2-axis iceberg tilt!
+    // Downhill slide from 2-axis tilt
     player.vx += -Math.sin(tiltZ) * CONFIG.SLIDE_GRAVITY * dt;
     player.vz += Math.sin(tiltX) * CONFIG.SLIDE_GRAVITY * dt;
 
-    // Slippery ice friction
     const fric = Math.pow(CONFIG.PLAYER_FRICTION, dt);
     player.vx *= fric;
     player.vz *= fric;
 
-    // Soft speed cap (allow brief knockback above maxSpd)
     const spd = Math.hypot(player.vx, player.vz);
     if (spd > maxSpd && player.stunTimer <= 0) {
       const blend = maxSpd + (spd - maxSpd) * Math.pow(0.05, dt);
@@ -789,26 +1051,70 @@ function update(dt) {
     player.x += player.vx * dt;
     player.z += player.vz * dt;
 
-    // Check fall off natural iceberg edge!
-    if (!isOnIce(player.x, player.z, iceScale, 0.12)) {
+    // Edge panic detection!
+    const margin = getEdgeMargin(player.x, player.z, iceScale);
+    player.nearEdge = margin < 1.15 && margin > -0.12;
+    if (player.nearEdge) {
+      player.sweatTimer -= dt;
+      if (player.sweatTimer <= 0) {
+        player.sweatTimer = 0.24;
+        const w = iceToWorld(player.x, 1.15, player.z, tiltX, tiltZ);
+        particles.push({
+          x: w[0], y: w[1], z: w[2],
+          vx: (Math.random() - 0.5) * 1.8,
+          vy: 1.8 + Math.random(),
+          vz: (Math.random() - 0.5) * 1.8,
+          r: 0.08, life: 0.35, color: '#38bdf8',
+        });
+      }
+    }
+
+    // Panic / Golden screen vignette + urgent heartbeat
+    const dangerState = fish.state === 'loose' || fish.state === 'stolen';
+    if (dangerState || player.nearEdge) {
+      panicVignette.classList.remove('golden');
+      const pulse = 0.45 + Math.sin(time * 12) * 0.3;
+      panicVignette.style.opacity = String(dangerState ? pulse : pulse * 0.6);
+      if (dangerState) {
+        heartbeatTimer -= rawDt;
+        if (heartbeatTimer <= 0) {
+          SFX.heartbeat();
+          heartbeatTimer = 0.65;
+        }
+      }
+    } else if (fish.golden) {
+      panicVignette.classList.add('golden');
+      panicVignette.style.opacity = '0.35';
+    } else {
+      panicVignette.style.opacity = '0';
+    }
+
+    // Fall off edge!
+    if (state === 'playing' && !isOnIce(player.x, player.z, iceScale, 0.12)) {
       player.falling = true;
-      player.vy = 1.2;
+      player.vy = 1.4;
       const wp = iceToWorld(player.x, 0, player.z, tiltX, tiltZ);
-      addSplash(wp[0], 0, wp[2], 18);
-      triggerGameOver('RƠI XUỐNG BIỂN!', 'TÕM!!', 'Bạn bị trượt chân khỏi tảng băng vào đúng tầm ngắm của Cá voi sát thủ!');
+      addSplash(wp[0], 0, wp[2], 20, '#e0f2fe', true);
+      addPopup(player.x, 1.3, player.z, 'Á Á Á!!', '#f87171', true);
+      triggerGameOver(
+        'RƠI XUỐNG BIỂN!',
+        'TÕM!!',
+        'Bạn trượt chân khỏi tảng băng vào đúng tầm ngắm của Cá voi sát thủ!',
+        player.x, player.z
+      );
     }
   } else {
     player.vy -= 18 * dt;
     player.y += player.vy * dt;
-    player.fallRot += 7 * dt;
+    player.fallRot += 8 * dt;
   }
 
-  // 3. Fish Physics (Held / Airborne / Loose Flopping / Stolen)
+  // 3. Fish Physics + Golden Trail + Clutch Save!
   if (fish.state === 'held') {
     const fx = Math.cos(player.facingAngle);
     const fz = Math.sin(player.facingAngle);
-    fish.x = player.x + fx * 0.42;
-    fish.z = player.z + fz * 0.42;
+    fish.x = player.x + fx * 0.44;
+    fish.z = player.z + fz * 0.44;
     fish.y = 0.72 + Math.sin(time * 12) * 0.05;
     fish.rot = Math.sin(time * 14) * 0.25;
   } else if (fish.state === 'airborne') {
@@ -816,50 +1122,75 @@ function update(dt) {
     fish.z += fish.vz * dt;
     fish.vy -= CONFIG.FISH_GRAVITY * dt;
     fish.y += fish.vy * dt;
-    fish.rot += 8.5 * dt;
+    fish.rot += 9.5 * dt;
 
-    // Touchdown or catch!
-    if (fish.vy < 0 && fish.y <= 0.75) {
+    // Trail behind flying fish
+    fish.trail.push({ x: fish.x, y: fish.y, z: fish.z, life: 0.3 });
+    if (fish.trail.length > 16) fish.trail.shift();
+
+    // Sparkling droplets falling off flying fish
+    if (Math.random() < 0.4) {
+      const w = iceToWorld(fish.x, fish.y, fish.z, tiltX, tiltZ);
+      particles.push({
+        x: w[0], y: w[1], z: w[2],
+        vx: (Math.random() - 0.5) * 0.8, vy: -0.5, vz: (Math.random() - 0.5) * 0.8,
+        r: fish.golden ? 0.09 : 0.06,
+        life: 0.35,
+        color: fish.golden ? '#fde047' : '#bae6fd',
+      });
+    }
+
+    if (fish.vy < 0 && fish.y <= 0.78) {
       const distToPlayer = Math.hypot(fish.x - player.x, fish.z - player.z);
       if (!player.falling && player.pickupCooldown <= 0 && distToPlayer <= CONFIG.FISH_CATCH_RADIUS) {
         fish.state = 'held';
+        player.squash = 0.35; // cute squash on catch!
         if (juggleKOs > 0) {
           juggleCombo += juggleKOs;
+          if (juggleCombo >= CONFIG.GOLDEN_COMBO_THRESHOLD) fish.golden = true;
           const bonus = juggleKOs * 2;
           addScore(bonus);
           comboVal.textContent = `x${juggleCombo}`;
           comboPill.classList.remove('hidden');
-          addPopup(player.x, 2.2, player.z, `TUNG HỨNG +${bonus}!`, '#fde047');
+          addPopup(player.x, 2.25, player.z, `TUNG HỨNG +${bonus}!`, '#fde047', true);
+          if (fish.golden) {
+            triggerGoldenShockwave(player.x, player.z);
+          }
         } else {
           juggleCombo = 0;
+          fish.golden = false;
           comboPill.classList.add('hidden');
-          addPopup(player.x, 1.8, player.z, 'CHỤP ĐƯỢC!', '#67e8f9');
+          addPopup(player.x, 1.85, player.z, 'CHỤP ĐƯỢC!', '#67e8f9');
         }
         juggleKOs = 0;
         SFX.catchFish(juggleCombo);
         updateActionBanner();
       } else if (fish.y <= 0.22) {
-        // Missed catch! Fish hits the ice or falls into the sea!
         if (!isOnIce(fish.x, fish.z, iceScale, 0.1)) {
           fish.state = 'lost';
           const wp = iceToWorld(fish.x, 0, fish.z, tiltX, tiltZ);
-          addSplash(wp[0], 0, wp[2], 16, '#bae6fd');
-          triggerGameOver('RỚT CÁ XUỐNG BIỂN!', 'MẤT BỮA TRƯA!', 'Bạn tung con cá bay thẳng ra ngoài mép băng rơi tõm xuống biển rồi!');
+          addSplash(wp[0], 0, wp[2], 18, '#bae6fd', true);
+          triggerGameOver(
+            'RỚT CÁ XUỐNG BIỂN!',
+            'MẤT BỮA TRƯA!',
+            'Bạn tung con cá bay thẳng ra ngoài mép băng rơi tõm xuống biển rồi!',
+            fish.x, fish.z
+          );
         } else {
           fish.state = 'loose';
           fish.y = 0.22;
-          fish.vy = 2.6;
+          fish.vy = 2.8;
+          fish.golden = false;
           juggleCombo = 0;
           juggleKOs = 0;
           comboPill.classList.add('hidden');
           SFX.flop();
-          addPopup(fish.x, 1.2, fish.z, 'HỨNG HỤT! CHẠY LẠI VỚT!', '#f87171');
+          addPopup(fish.x, 1.3, fish.z, 'HỨNG HỤT! VỚT GẤP!', '#f87171', true);
           updateActionBanner();
         }
       }
     }
   } else if (fish.state === 'loose') {
-    // Flopping wildly & sliding downhill along iceberg tilt!
     fish.vx += -Math.sin(tiltZ) * CONFIG.FISH_LOOSE_SLIDE * dt;
     fish.vz += Math.sin(tiltX) * CONFIG.FISH_LOOSE_SLIDE * dt;
     fish.vx *= Math.pow(0.18, dt);
@@ -873,53 +1204,76 @@ function update(dt) {
       fish.y = 0.2;
       fish.flopTimer -= dt;
       if (fish.flopTimer <= 0) {
-        fish.vy = 2.4 + Math.random() * 1.1;
+        fish.vy = 2.5 + Math.random() * 1.2;
         fish.vx += (Math.random() - 0.5) * 1.8;
         fish.vz += (Math.random() - 0.5) * 1.8;
-        fish.flopTimer = 0.28 + Math.random() * 0.22;
+        fish.flopTimer = 0.26 + Math.random() * 0.2;
         SFX.flop();
+        addSnowSpray(fish.x, fish.z, 0, 0, 4);
       }
     }
-    fish.rot += 10 * dt;
+    fish.rot += 11 * dt;
 
-    // Player scoop up
     if (!player.falling && player.pickupCooldown <= 0) {
-      if (Math.hypot(fish.x - player.x, fish.z - player.z) < 0.95) {
+      if (Math.hypot(fish.x - player.x, fish.z - player.z) < 1.0) {
+        const clutch = getEdgeMargin(fish.x, fish.z, iceScale) < 1.35;
         fish.state = 'held';
-        SFX.catchFish(0);
-        addPopup(player.x, 1.6, player.z, 'VỚT LẠI ĐƯỢC RỒI!', '#4ade80');
+        player.squash = 0.35;
+        if (clutch) {
+          triggerSlowMo(0.24, 0.38);
+          addScore(2);
+          addStarburst(fish.x, 0.8, fish.z, '#4ade80', 1.3);
+          addPopup(player.x, 2.2, player.z, 'VỚT PHÚT CHÓT +2!', '#4ade80', true);
+          SFX.catchFish(4);
+        } else {
+          SFX.catchFish(0);
+          addPopup(player.x, 1.7, player.z, 'VỚT LẠI ĐƯỢC RỒI!', '#4ade80');
+        }
         updateActionBanner();
       }
     }
 
-    // Slid off iceberg edge!
-    if (fish.state === 'loose' && !isOnIce(fish.x, fish.z, iceScale, 0.1)) {
+    if (state === 'playing' && fish.state === 'loose' && !isOnIce(fish.x, fish.z, iceScale, 0.1)) {
       fish.state = 'lost';
       const wp = iceToWorld(fish.x, 0, fish.z, tiltX, tiltZ);
-      addSplash(wp[0], 0, wp[2], 18);
-      triggerGameOver('CÁ TRƯỢT XUỐNG BIỂN!', 'TÕM!!', 'Con cá giãy đành đạch trượt theo tảng băng nghiêng rơi mất xuống biển rồi!');
+      addSplash(wp[0], 0, wp[2], 20, '#bae6fd', true);
+      triggerGameOver(
+        'CÁ TRƯỢT XUỐNG BIỂN!',
+        'TÕM!!',
+        'Con cá giãy đành đạch trượt theo tảng băng nghiêng rơi mất xuống biển rồi!',
+        fish.x, fish.z
+      );
     }
   } else if (fish.state === 'stolen' && fish.thief) {
     const t = fish.thief;
-    fish.x = t.x + Math.cos(t.facingAngle) * 0.42;
-    fish.z = t.z + Math.sin(t.facingAngle) * 0.42;
-    fish.y = 0.8 + Math.sin(time * 16) * 0.08;
-    fish.rot = Math.sin(time * 18) * 0.4;
+    // Thief proudly holds our fish HIGH OVER ITS HEAD while fleeing!
+    fish.x = t.x;
+    fish.z = t.z;
+    fish.y = 1.38 + Math.sin(time * 18) * 0.08;
+    fish.rot = Math.sin(time * 16) * 0.35;
+  }
+
+  // Decay fish trail
+  for (let i = fish.trail.length - 1; i >= 0; i--) {
+    fish.trail[i].life -= dt;
+    if (fish.trail[i].life <= 0) fish.trail.splice(i, 1);
   }
 
   // 4. Spawn Enemies & Seagull
-  spawnTimer -= dt;
-  const maxEnemies = Math.min(7, 3 + Math.floor(score / 5));
-  if (spawnTimer <= 0 && enemies.length < maxEnemies) {
-    spawnEnemy();
-    spawnTimer = Math.max(1.05, 2.35 - score * 0.045) * (0.85 + Math.random() * 0.35);
-  }
+  if (state === 'playing') {
+    spawnTimer -= dt;
+    const maxEnemies = Math.min(7, 3 + Math.floor(score / 5));
+    if (spawnTimer <= 0 && enemies.length < maxEnemies) {
+      spawnEnemy();
+      spawnTimer = Math.max(1.05, 2.35 - score * 0.045) * (0.85 + Math.random() * 0.35);
+    }
 
-  if (score >= 4 && !seagull) {
-    seagullCooldown -= dt;
-    if (seagullCooldown <= 0) {
-      spawnSeagull();
-      seagullCooldown = 12 + Math.random() * 6;
+    if (score >= 4 && !seagull) {
+      seagullCooldown -= dt;
+      if (seagullCooldown <= 0) {
+        spawnSeagull();
+        seagullCooldown = 12 + Math.random() * 6;
+      }
     }
   }
 
@@ -938,15 +1292,19 @@ function update(dt) {
       seagull.z = seagull.startZ + (seagull.endZ - seagull.startZ) * u;
       seagull.y = 2.6 + Math.sin(u * Math.PI) * -0.7;
 
-      // Snatch airborne fish!
-      if (!seagull.stoleFish && fish.state === 'airborne' && fish.y > 1.15) {
+      if (state === 'playing' && !seagull.stoleFish && fish.state === 'airborne' && fish.y > 1.15) {
         const d = Math.hypot(fish.x - seagull.x, fish.z - seagull.z);
         if (d < 1.55) {
           seagull.stoleFish = true;
           fish.state = 'lost';
           SFX.screech();
-          addPopup(seagull.x, seagull.y + 0.8, seagull.z, 'QUẮP ĐƯỢC CÁ RỒI!!', '#ef4444');
-          triggerGameOver('HẢI ÂU QUẮP MẤT CÁ!', 'BỊ CƯỚP TRÊN KHÔNG!', 'Thấy báo động Chim hải âu thì nhớ ôm chặt cá, đừng tung lên trời nhé!');
+          addPopup(seagull.x, seagull.y + 0.9, seagull.z, 'QUẮP ĐƯỢC CÁ RỒI!!', '#ef4444', true);
+          triggerGameOver(
+            'HẢI ÂU QUẮP MẤT CÁ!',
+            'BỊ CƯỚP TRÊN KHÔNG!',
+            'Thấy báo động Chim hải âu thì nhớ ôm chặt cá, đừng tung lên trời nhé!',
+            seagull.x, seagull.z
+          );
         }
       }
 
@@ -960,11 +1318,15 @@ function update(dt) {
   // 5. Update Enemies
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
-    if (e.squash > 0) e.squash = Math.max(0, e.squash - dt * 1.8);
+    if (e.wobbleAmp > 0) {
+      e.wobbleAmp = Math.max(0, e.wobbleAmp - dt * 1.1);
+      e.wobblePhase += dt * 28;
+    }
+    if (e.shockTimer > 0) e.shockTimer -= dt;
 
     if (e.state === 'telegraph') {
       e.t -= dt;
-      if (Math.random() < 0.38) {
+      if (Math.random() < 0.42) {
         particles.push({
           x: e.x + (Math.random() - 0.5) * 0.6,
           y: -0.05,
@@ -978,8 +1340,8 @@ function update(dt) {
       if (e.t <= 0) {
         e.state = 'leap';
         e.t = 0;
-        addSplash(e.x, 0, e.z, e.type === 'seal' ? 14 : 8);
-        SFX.splash();
+        addSplash(e.x, 0, e.z, e.type === 'seal' ? 16 : 9, '#e0f2fe', e.type === 'seal');
+        SFX.splash(e.type === 'seal');
       }
       continue;
     }
@@ -994,9 +1356,12 @@ function update(dt) {
         e.state = 'active';
         e.y = 0;
         if (e.type === 'seal') {
-          shake = Math.max(shake, 6);
+          e.wobbleAmp = 0.38;
+          shake = Math.max(shake, 8);
           SFX.heavyThud();
-          addPopup(e.x, 1.5, e.z, 'HẢI CẨU LÊN BĂNG!', '#fbbf24');
+          SFX.creak();
+          addSnowSpray(e.x, e.z, 0, 0, 10);
+          addPopup(e.x, 1.7, e.z, 'RẦM! HẢI CẨU!', '#fbbf24', true);
         }
       }
       continue;
@@ -1009,43 +1374,55 @@ function update(dt) {
       e.y += e.vy * dt;
       e.rot += e.rotSpeed * dt;
 
-      // Bowling collision with other active enemies!
+      // Bowling collision!
       for (const other of enemies) {
         if (other === e || other.state !== 'active') continue;
-        if (Math.hypot(other.x - e.x, other.z - e.z) < 0.9 && e.y < 1.8) {
+        if (Math.hypot(other.x - e.x, other.z - e.z) < 0.95 && e.y < 1.9) {
           if (other.type === 'penguin') {
             other.state = 'knocked';
-            other.vx = e.vx * 0.85;
-            other.vz = e.vz * 0.85;
-            other.vy = 4.0;
-            other.rotSpeed = 12;
+            other.vx = e.vx * 0.88;
+            other.vz = e.vz * 0.88;
+            other.vy = 4.4;
+            other.rotSpeed = 13;
             other.knockedByPlayer = true;
-            addPopup(other.x, 1.8, other.z, 'BOWLING!', '#4ade80');
+            addStarburst(other.x, 1.0, other.z, '#4ade80', 1.25);
+            addFeathers(other.x, 0.8, other.z, 8);
+            addPopup(other.x, 2.0, other.z, 'BOWLING!', '#4ade80', true);
+            hitstop = 0.045;
+            camZoom = Math.min(1.12, camZoom + 0.04);
             SFX.slap();
+            SFX.quack(1.25);
           } else {
-            other.vx += e.vx * 0.35;
-            other.vz += e.vz * 0.35;
+            other.vx += e.vx * 0.4;
+            other.vz += e.vz * 0.4;
+            other.wobbleAmp = 0.4;
+            SFX.boing();
           }
         }
       }
 
       if (e.y < -0.6) {
         const wp = iceToWorld(e.x, 0, e.z, tiltX, tiltZ);
-        addSplash(wp[0], 0, wp[2], e.type === 'seal' ? 18 : 12);
-        SFX.splash();
+        addSplash(wp[0], 0, wp[2], e.type === 'seal' ? 22 : 14, '#e0f2fe', e.type === 'seal');
+        SFX.splash(e.type === 'seal');
         if (e.knockedByPlayer) {
           totalKOs++;
           const pts = e.type === 'seal' ? 3 : 1;
           addScore(pts);
           if (fish.state === 'airborne') juggleKOs++;
-          addPopup(e.x, 1.0, e.z, e.type === 'seal' ? 'TÕM! +3' : 'TÕM! +1', '#38bdf8');
+          addPopup(e.x, 1.1, e.z, e.type === 'seal' ? 'TÕM! +3' : 'TÕM! +1', '#38bdf8');
+          // Occasional Orca comedic cheer!
+          if (Math.random() < 0.35 || e.type === 'seal') {
+            const q = ORCA_QUOTES[Math.floor(Math.random() * ORCA_QUOTES.length)];
+            addPopup(e.x * 1.15, 0.5, e.z * 1.15, `🐋 ${q}`, '#bae6fd');
+          }
         }
         enemies.splice(i, 1);
       }
       continue;
     }
 
-    // Active AI on the iceberg!
+    // Active AI on the iceberg
     e.waddle += dt * (e.type === 'seal' ? 6 : 12);
     if (e.y > 0 || e.vy > 0) {
       e.vy -= 16 * dt;
@@ -1058,19 +1435,16 @@ function update(dt) {
 
     if (e.type === 'penguin') {
       if (fish.state === 'stolen' && fish.thief === e) {
-        // Thief sprints toward nearest iceberg edge to escape with fish!
         const outAngle = Math.atan2(e.z, e.x);
         tx = Math.cos(outAngle) * 10;
         tz = Math.sin(outAngle) * 10;
-        moveSpeed = 2.65;
+        moveSpeed = 2.6;
       } else if (fish.state === 'loose') {
-        // Rush to grab loose fish!
         tx = fish.x;
         tz = fish.z;
         moveSpeed = 3.35;
       }
     } else if (e.type === 'seal') {
-      // Seal prefers sitting slightly off-center to tip the iceberg!
       const prefR = 2.4 * iceScale;
       const toPlayerAngle = Math.atan2(player.z - e.z, player.x - e.x);
       tx = Math.cos(toPlayerAngle) * prefR;
@@ -1084,7 +1458,6 @@ function update(dt) {
     e.vz += (dz / dist) * moveSpeed * 4.2 * dt;
     e.facingAngle = Math.atan2(dz, dx);
 
-    // Tilt gravity affects enemies too!
     const slideMul = e.type === 'seal' ? 0.55 : 0.85;
     e.vx += -Math.sin(tiltZ) * CONFIG.SLIDE_GRAVITY * slideMul * dt;
     e.vz += Math.sin(tiltX) * CONFIG.SLIDE_GRAVITY * slideMul * dt;
@@ -1094,7 +1467,7 @@ function update(dt) {
     e.x += e.vx * dt;
     e.z += e.vz * dt;
 
-    // Soft separation between enemies
+    // Separation
     for (let j = i - 1; j >= 0; j--) {
       const o = enemies[j];
       if (o.state !== 'active') continue;
@@ -1114,13 +1487,14 @@ function update(dt) {
         fish.state = 'stolen';
         fish.thief = e;
         SFX.bump();
-        addPopup(e.x, 1.7, e.z, 'CƯỚP CÁ! TÁT NÓ MAU!', '#ef4444');
+        SFX.quack(1.3);
+        addPopup(e.x, 1.9, e.z, 'HEHE! CÁ CỦA TAO!', '#ef4444', true);
         updateActionBanner();
       }
     }
 
     // Collide with Player!
-    if (!player.falling) {
+    if (state === 'playing' && !player.falling) {
       const hitR = e.type === 'seal' ? 1.05 : 0.76;
       const pdx = player.x - e.x;
       const pdz = player.z - e.z;
@@ -1131,22 +1505,27 @@ function update(dt) {
         player.vx += nx * knock;
         player.vz += nz * knock;
         player.stunTimer = 0.22;
+        player.squash = 0.35;
         e.vx -= nx * 2.5;
         e.vz -= nz * 2.5;
-        shake = 9;
+        if (e.type === 'seal') e.wobbleAmp = 0.3;
+        shake = 10;
         SFX.bump();
 
-        // If player was hugging the fish, getting bumped knocks the fish LOOSE!
         if (fish.state === 'held') {
           fish.state = 'loose';
+          fish.golden = false;
+          juggleCombo = 0;
+          comboPill.classList.add('hidden');
           fish.x = player.x + nx * 0.5;
           fish.z = player.z + nz * 0.5;
-          fish.y = 0.8;
+          fish.y = 0.85;
           fish.vx = nx * 3.8 + (Math.random() - 0.5) * 2;
           fish.vz = nz * 3.8 + (Math.random() - 0.5) * 2;
-          fish.vy = 4.2;
+          fish.vy = 4.5;
           player.pickupCooldown = 0.45;
-          addPopup(player.x, 1.9, player.z, 'BỊ HÚC VĂNG CÁ!!', '#ef4444');
+          addStarburst(player.x, 0.9, player.z, '#f87171', 1.15);
+          addPopup(player.x, 2.0, player.z, 'BỊ HÚC VĂNG CÁ!!', '#ef4444', true);
           updateActionBanner();
         } else {
           addPopup(player.x, 1.6, player.z, 'ỐI TRƠN!', '#fb923c');
@@ -1154,14 +1533,18 @@ function update(dt) {
       }
     }
 
-    // Did enemy slide off the iceberg edge?
+    // Slide off iceberg edge
     if (!isOnIce(e.x, e.z, iceScale, 0.15)) {
-      if (fish.state === 'stolen' && fish.thief === e) {
-        // Thief escaped into the ocean with our fish!
+      if (state === 'playing' && fish.state === 'stolen' && fish.thief === e) {
         fish.state = 'lost';
         const wp = iceToWorld(e.x, 0, e.z, tiltX, tiltZ);
-        addSplash(wp[0], 0, wp[2], 18);
-        triggerGameOver('CÁ BỊ CƯỚP MẤT!', 'MẤT TRẮNG!!', 'Thằng cánh cụt báo thủ đã tha con cá nhảy tõm xuống biển tẩu thoát rồi!');
+        addSplash(wp[0], 0, wp[2], 20, '#e0f2fe', true);
+        triggerGameOver(
+          'CÁ BỊ CƯỚP MẤT!',
+          'MẤT TRẮNG!!',
+          'Thằng cánh cụt báo thủ đã cười đểu tha con cá nhảy xuống biển tẩu thoát rồi!',
+          e.x, e.z
+        );
       } else {
         e.state = 'knocked';
         e.vy = 1.2;
@@ -1171,10 +1554,10 @@ function update(dt) {
     }
   }
 
-  updateParticlesAndPopups(dt);
+  updateFX(dt);
 }
 
-function updateParticlesAndPopups(dt) {
+function updateFX(dt) {
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
@@ -1182,14 +1565,60 @@ function updateParticlesAndPopups(dt) {
     p.life -= dt;
     if (p.life <= 0) particles.splice(i, 1);
   }
+  for (let i = feathers.length - 1; i >= 0; i--) {
+    const f = feathers[i];
+    f.x += f.vx * dt;
+    f.z += f.vz * dt;
+    f.vx *= Math.pow(0.15, dt);
+    f.vz *= Math.pow(0.15, dt);
+    f.vy = Math.max(-1.6, f.vy - 5.5 * dt);
+    f.y += f.vy * dt;
+    f.x += Math.sin(time * 8 + i) * 0.7 * dt;
+    f.rot += f.rotSpd * dt;
+    f.life -= dt;
+    if (f.life <= 0) feathers.splice(i, 1);
+  }
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i];
+    r.life -= dt;
+    const u = 1 - r.life / r.maxLife;
+    r.r = 0.3 + (r.maxR - 0.3) * u;
+    if (r.life <= 0) ripples.splice(i, 1);
+  }
+  for (let i = plumes.length - 1; i >= 0; i--) {
+    plumes[i].life -= dt;
+    if (plumes[i].life <= 0) plumes.splice(i, 1);
+  }
+  for (let i = starbursts.length - 1; i >= 0; i--) {
+    starbursts[i].life -= dt;
+    if (starbursts[i].life <= 0) starbursts.splice(i, 1);
+  }
+  for (let i = skidMarks.length - 1; i >= 0; i--) {
+    skidMarks[i].life -= dt;
+    if (skidMarks[i].life <= 0) skidMarks.splice(i, 1);
+  }
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i];
+    sw.life -= dt;
+    sw.r = 0.4 + (sw.maxR - 0.4) * (1 - sw.life / sw.maxLife);
+    if (sw.life <= 0) shockwaves.splice(i, 1);
+  }
+  for (let i = iceChunks.length - 1; i >= 0; i--) {
+    const c = iceChunks[i];
+    c.x += c.vx * dt;
+    c.z += c.vz * dt;
+    c.rot += 0.6 * dt;
+    c.life -= dt;
+    if (c.life <= 0) iceChunks.splice(i, 1);
+  }
   for (let i = popups.length - 1; i >= 0; i--) {
-    popups[i].ly += 1.5 * dt;
+    popups[i].ly += 1.6 * dt;
     popups[i].life -= dt;
     if (popups[i].life <= 0) popups.splice(i, 1);
   }
 }
 
-// ============ 3D RENDERING (3-PASS: BACK OCEAN -> ICEBERG+DECALS -> FOREGROUND) ============
+// ============ 3D RENDERING (3-PASS) ============
 function renderIceberg3D(cam, decalList) {
   const topPts = [];
   const botPts = [];
@@ -1205,7 +1634,7 @@ function renderIceberg3D(cam, decalList) {
     innerTopPts.push(iceToWorld(lx * 0.84, 0.015, lz * 0.84, tiltX, tiltZ));
   }
 
-  // 1. Submerged ice keel shadow on water surface
+  // 1. Submerged ice keel shadow
   const keelProj = botPts.map(p => project(cam, [p[0] * 1.07, -0.35, p[2] * 1.07]));
   if (keelProj.every(Boolean)) {
     ctx.beginPath();
@@ -1219,7 +1648,7 @@ function renderIceberg3D(cam, decalList) {
     ctx.stroke();
   }
 
-  // 2. Side Cliff Quads (depth-sorted farthest first)
+  // 2. Side Cliff Quads
   const sideQuads = [];
   for (let i = 0; i < ICE_N; i++) {
     const j = (i + 1) % ICE_N;
@@ -1279,9 +1708,25 @@ function renderIceberg3D(cam, decalList) {
       ctx.fill();
     }
 
+    // Highlight dipped low edge with foamy surf when tilting hard!
+    const tiltMag = Math.hypot(tiltX, tiltZ);
+    if (tiltMag > 0.14) {
+      for (let i = 0; i < ICE_N; i++) {
+        if (topPts[i][1] < -0.55) {
+          const j = (i + 1) % ICE_N;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.85, tiltMag * 2.2)})`;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(topProj[i].sx, topProj[i].sy);
+          ctx.lineTo(topProj[j].sx, topProj[j].sy);
+          ctx.stroke();
+        }
+      }
+    }
+
     if (iceScale < 0.96) {
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
+      ctx.lineWidth = 1.8;
       for (let k = 0; k < 4; k++) {
         const i0 = (k * 3) % ICE_N;
         ctx.beginPath();
@@ -1295,7 +1740,27 @@ function renderIceberg3D(cam, decalList) {
     }
   }
 
-  // 4. Flat decals painted cleanly onto the ice surface (shadows, landing ring, seagull path)
+  // 4. Skid marks, Shockwaves, Shadows, Landing Ring
+  for (const sk of skidMarks) {
+    const sp = project(cam, iceToWorld(sk.x, 0.02, sk.z, tiltX, tiltZ));
+    if (!sp) continue;
+    ctx.fillStyle = `rgba(186, 230, 253, ${(sk.life / sk.maxLife) * 0.55})`;
+    ctx.beginPath();
+    ctx.ellipse(sp.sx, sp.sy, sp.scale * 0.18, sp.scale * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (const sw of shockwaves) {
+    const sp = project(cam, iceToWorld(sw.lx, 0.05, sw.lz, tiltX, tiltZ));
+    if (!sp) continue;
+    const alpha = sw.life / sw.maxLife;
+    ctx.strokeStyle = `rgba(250, 204, 21, ${alpha})`;
+    ctx.lineWidth = Math.max(2, 8 * alpha);
+    ctx.beginPath();
+    ctx.ellipse(sp.sx, sp.sy, sp.scale * sw.r, sp.scale * sw.r * 0.56, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   for (const d of decalList) d();
 }
 
@@ -1319,15 +1784,15 @@ function pushFishShadowAndLanding(decalList, cam) {
   decalList.push(() => {
     ctx.save();
     ctx.translate(pr.sx, pr.sy);
-    ctx.strokeStyle = onIce ? '#facc15' : '#ef4444';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = onIce ? (fish.golden ? '#fde047' : '#facc15') : '#ef4444';
+    ctx.lineWidth = fish.golden ? 4 : 3;
     ctx.setLineDash([7, 5]);
     ctx.beginPath();
     ctx.ellipse(0, 0, outerR, outerR * 0.56, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = onIce ? 'rgba(250, 204, 21, 0.22)' : 'rgba(239, 68, 68, 0.28)';
+    ctx.fillStyle = onIce ? 'rgba(250, 204, 21, 0.24)' : 'rgba(239, 68, 68, 0.3)';
     ctx.beginPath();
     ctx.ellipse(0, 0, innerR, innerR * 0.56, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -1360,7 +1825,10 @@ function pushPenguin(drawList, decalList, cam, lx, ly, lz, opts) {
   }
 
   const faceRight = Math.cos(opts.facingAngle) >= 0 ? 1 : -1;
-  const waddleTilt = Math.sin(opts.waddle || 0) * 0.1;
+  const waddleTilt = Math.sin(opts.waddle || 0) * (opts.panic ? 0.2 : 0.1);
+  const sq = opts.squash || 0;
+  const scaleX = 1 + sq * 0.55;
+  const scaleY = 1 - sq * 0.42;
 
   drawList.push({
     z: pr.z,
@@ -1368,29 +1836,29 @@ function pushPenguin(drawList, decalList, cam, lx, ly, lz, opts) {
       ctx.save();
       ctx.translate(pr.sx, pr.sy);
 
-      // Slap cone arc in 3D space (drawn behind/around penguin)
+      // Slap cone arc
       if (opts.isPlayer && opts.slapTimer > 0) {
         const a = opts.slapAngle;
         const p2 = project(cam, iceToWorld(lx + Math.cos(a) * 1.6, 0.5, lz + Math.sin(a) * 1.6, tiltX, tiltZ));
         if (p2) {
           const sa = Math.atan2(p2.sy - pr.sy, p2.sx - pr.sx);
-          ctx.strokeStyle = 'rgba(251, 146, 60, 0.92)';
-          ctx.lineWidth = Math.max(4, s * 0.14);
+          ctx.strokeStyle = 'rgba(251, 146, 60, 0.95)';
+          ctx.lineWidth = Math.max(5, s * 0.16);
           ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(0, 0, s * 1.05, sa - 0.95, sa + 0.95);
+          ctx.arc(0, 0, s * 1.1, sa - 1.0, sa + 1.0);
           ctx.stroke();
 
-          ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
-          ctx.lineWidth = Math.max(2, s * 0.06);
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+          ctx.lineWidth = Math.max(2, s * 0.07);
           ctx.beginPath();
-          ctx.arc(0, 0, s * 1.25, sa - 0.7, sa + 0.7);
+          ctx.arc(0, 0, s * 1.32, sa - 0.72, sa + 0.72);
           ctx.stroke();
         }
       }
 
       ctx.rotate((opts.rot || 0) + waddleTilt);
-      ctx.scale(faceRight, 1);
+      ctx.scale(faceRight * scaleX, scaleY);
 
       // Feet
       ctx.fillStyle = '#f97316';
@@ -1411,52 +1879,71 @@ function pushPenguin(drawList, decalList, cam, lx, ly, lz, opts) {
       ctx.ellipse(s * 0.07, s * 0.06, s * 0.28, s * 0.37, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Player red scarf + crown/badge so you never lose track of yourself!
+      // Scarf / Bandit bandana
       if (opts.isPlayer) {
         ctx.fillStyle = '#ef4444';
         ctx.fillRect(-s * 0.36, -s * 0.18, s * 0.72, s * 0.13);
+        const scarfFlap = Math.sin(time * 14) * s * 0.06;
         ctx.beginPath();
         ctx.moveTo(-s * 0.3, -s * 0.12);
-        ctx.lineTo(-s * 0.56, s * 0.1);
-        ctx.lineTo(-s * 0.38, s * 0.17);
+        ctx.lineTo(-s * 0.58, s * 0.08 + scarfFlap);
+        ctx.lineTo(-s * 0.38, s * 0.17 + scarfFlap * 0.5);
         ctx.closePath();
         ctx.fill();
       } else if (opts.isThief) {
-        // Bandit bandana
         ctx.fillStyle = '#ef4444';
         ctx.fillRect(-s * 0.34, -s * 0.36, s * 0.68, s * 0.12);
       }
 
-      // Flippers
+      // Flippers (flailing when near edge, raised when thief/holding, outstretched when slapping!)
       ctx.fillStyle = opts.isPlayer ? '#0f172a' : '#1e293b';
-      if (opts.holding) {
-        // Both flippers raised forward hugging fish!
-        ctx.beginPath();
-        ctx.ellipse(s * 0.28, s * 0.04, s * 0.22, s * 0.12, -0.25, 0, Math.PI * 2);
-        ctx.fill();
+      if (opts.panic && !opts.holding) {
+        const flail = Math.sin(time * 32) * 0.85;
+        ctx.save();
+        ctx.translate(-s * 0.32, -s * 0.05);
+        ctx.rotate(flail - 0.8);
+        ctx.beginPath(); ctx.ellipse(-s * 0.18, 0, s * 0.24, s * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        ctx.save();
+        ctx.translate(s * 0.32, -s * 0.05);
+        ctx.rotate(-flail + 0.8);
+        ctx.beginPath(); ctx.ellipse(s * 0.18, 0, s * 0.24, s * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else if (opts.isThief) {
+        // Raised up proudly holding the stolen fish!
+        ctx.beginPath(); ctx.ellipse(-s * 0.24, -s * 0.38, s * 0.12, s * 0.24, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(s * 0.24, -s * 0.38, s * 0.12, s * 0.24, 0.35, 0, Math.PI * 2); ctx.fill();
+      } else if (opts.holding) {
+        ctx.beginPath(); ctx.ellipse(s * 0.28, s * 0.04, s * 0.22, s * 0.12, -0.25, 0, Math.PI * 2); ctx.fill();
       } else if (opts.slapTimer > 0) {
-        ctx.beginPath();
-        ctx.ellipse(s * 0.44, -s * 0.02, s * 0.38, s * 0.13, -0.2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.ellipse(s * 0.48, -s * 0.02, s * 0.42, s * 0.14, -0.2, 0, Math.PI * 2); ctx.fill();
       } else {
-        ctx.beginPath();
-        ctx.ellipse(-s * 0.28, s * 0.06, s * 0.13, s * 0.29, 0.25, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-s * 0.28, s * 0.06, s * 0.13, s * 0.29, 0.25, 0, Math.PI * 2); ctx.fill();
       }
 
-      // Eyes
+      // Expressive Eyes!
+      const eyeR = opts.panic || opts.falling ? s * 0.145 : s * 0.11;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(s * 0.16, -s * 0.24, s * 0.11, 0, Math.PI * 2);
+      ctx.arc(s * 0.16, -s * 0.24, eyeR, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#0f172a';
+      const pupilR = opts.panic || opts.falling ? s * 0.038 : s * 0.056;
       ctx.beginPath();
-      ctx.arc(s * 0.19, -s * 0.24, s * 0.055, 0, Math.PI * 2);
+      ctx.arc(s * 0.19, -s * 0.24, pupilR, 0, Math.PI * 2);
       ctx.fill();
 
-      if (!opts.isPlayer) {
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = Math.max(1.5, s * 0.05);
+      // Eyebrows based on mood!
+      ctx.lineWidth = Math.max(1.8, s * 0.055);
+      if (opts.isPlayer && !opts.holding && !opts.panic) {
+        // Fierce battle-ready eyebrows when free-handed!
+        ctx.strokeStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(s * 0.04, -s * 0.4);
+        ctx.lineTo(s * 0.3, -s * 0.31);
+        ctx.stroke();
+      } else if (!opts.isPlayer) {
+        ctx.strokeStyle = opts.isThief ? '#fde047' : '#f8fafc';
         ctx.beginPath();
         ctx.moveTo(s * 0.04, -s * 0.38);
         ctx.lineTo(s * 0.28, -s * 0.30);
@@ -1471,6 +1958,16 @@ function pushPenguin(drawList, decalList, cam, lx, ly, lz, opts) {
       ctx.lineTo(s * 0.32, -s * 0.02);
       ctx.closePath();
       ctx.fill();
+
+      // Sweat drop on forehead when panicking near edge!
+      if (opts.panic) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.12, -s * 0.68);
+        ctx.quadraticCurveTo(-s * 0.24, -s * 0.48, -s * 0.12, -s * 0.45);
+        ctx.quadraticCurveTo(0, -s * 0.48, -s * 0.12, -s * 0.68);
+        ctx.fill();
+      }
 
       ctx.restore();
     },
@@ -1496,8 +1993,10 @@ function pushSeal(drawList, decalList, cam, e) {
   }
 
   const faceRight = Math.cos(e.facingAngle) >= 0 ? 1 : -1;
-  const sqX = 1 + e.squash * 0.45;
-  const sqY = 1 - e.squash * 0.28;
+  // Harmonic jelly wobble when slapped!
+  const wob = Math.sin(e.wobblePhase) * e.wobbleAmp;
+  const sqX = 1 + wob * 0.55;
+  const sqY = 1 - wob * 0.42;
 
   drawList.push({
     z: pr.z,
@@ -1507,7 +2006,6 @@ function pushSeal(drawList, decalList, cam, e) {
       ctx.rotate(e.rot || 0);
       ctx.scale(faceRight * sqX, sqY);
 
-      // Huge chubby body
       ctx.fillStyle = '#92400e';
       ctx.beginPath();
       ctx.ellipse(0, 0, s * 0.78, s * 0.56, 0, 0, Math.PI * 2);
@@ -1518,27 +2016,27 @@ function pushSeal(drawList, decalList, cam, e) {
       ctx.ellipse(s * 0.08, s * 0.14, s * 0.56, s * 0.32, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Head
       ctx.fillStyle = '#78350f';
       ctx.beginPath();
       ctx.arc(s * 0.54, -s * 0.16, s * 0.3, 0, Math.PI * 2);
       ctx.fill();
 
-      // Nose & eyes
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
       ctx.arc(s * 0.78, -s * 0.15, s * 0.075, 0, Math.PI * 2);
       ctx.fill();
+
+      // Bugged-out shocked eyes when slapped!
+      const eyeSize = e.shockTimer > 0 ? s * 0.13 : s * 0.08;
       ctx.fillStyle = '#fff';
       ctx.beginPath();
-      ctx.arc(s * 0.6, -s * 0.26, s * 0.08, 0, Math.PI * 2);
+      ctx.arc(s * 0.6, -s * 0.26, eyeSize, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(s * 0.62, -s * 0.26, s * 0.04, 0, Math.PI * 2);
+      ctx.arc(s * 0.62, -s * 0.26, e.shockTimer > 0 ? s * 0.03 : s * 0.04, 0, Math.PI * 2);
       ctx.fill();
 
-      // Weight badge
       ctx.scale(faceRight / sqX, 1 / sqY);
       ctx.fillStyle = '#fde047';
       ctx.font = `bold ${Math.max(11, Math.round(s * 0.22))}px sans-serif`;
@@ -1551,52 +2049,93 @@ function pushSeal(drawList, decalList, cam, e) {
 
 function pushFish3D(drawList, cam) {
   if (fish.state === 'lost') return;
+
+  // Draw glowing airborne ribbon trail!
+  if (fish.state === 'airborne' && fish.trail.length > 2) {
+    const pts = fish.trail
+      .map(t => project(cam, iceToWorld(t.x, t.y, t.z, tiltX, tiltZ)))
+      .filter(Boolean);
+    if (pts.length > 1) {
+      drawList.push({
+        z: pts[pts.length - 1].z + 0.05,
+        draw: () => {
+          ctx.save();
+          ctx.lineCap = 'round';
+          for (let i = 1; i < pts.length; i++) {
+            const u = i / pts.length;
+            ctx.strokeStyle = fish.golden
+              ? `rgba(253, 224, 71, ${u * 0.75})`
+              : `rgba(125, 211, 252, ${u * 0.55})`;
+            ctx.lineWidth = Math.max(2, u * 11);
+            ctx.beginPath();
+            ctx.moveTo(pts[i - 1].sx, pts[i - 1].sy);
+            ctx.lineTo(pts[i].sx, pts[i].sy);
+            ctx.stroke();
+          }
+          ctx.restore();
+        },
+      });
+    }
+  }
+
   const wPos = iceToWorld(fish.x, fish.y, fish.z, tiltX, tiltZ);
   const pr = project(cam, wPos);
   if (!pr) return;
-  const s = pr.scale * (fish.state === 'airborne' ? 1.18 : 1.0);
+  const s = pr.scale * (fish.state === 'airborne' ? 1.24 : 1.04);
 
   drawList.push({
-    z: pr.z - 0.15, // slightly in front of penguin when held
+    z: pr.z - 0.15,
     draw: () => {
       ctx.save();
       ctx.translate(pr.sx, pr.sy);
       ctx.rotate(fish.rot);
 
-      // Glow when airborne or loose so it's ALWAYS readable
-      if (fish.state !== 'held') {
-        ctx.fillStyle = fish.state === 'airborne' ? 'rgba(250, 204, 21, 0.35)' : 'rgba(248, 113, 113, 0.35)';
+      if (fish.state !== 'held' || fish.golden) {
+        ctx.fillStyle = fish.golden
+          ? 'rgba(250, 204, 21, 0.45)'
+          : (fish.state === 'airborne' ? 'rgba(56, 189, 248, 0.3)' : 'rgba(248, 113, 113, 0.4)');
         ctx.beginPath();
-        ctx.arc(0, 0, s * 0.56, 0, Math.PI * 2);
+        ctx.arc(0, 0, s * (fish.golden ? 0.68 : 0.56), 0, Math.PI * 2);
         ctx.fill();
       }
 
       // Tail fin
-      ctx.fillStyle = '#0284c7';
+      ctx.fillStyle = fish.golden ? '#d97706' : '#0284c7';
       ctx.beginPath();
       ctx.moveTo(-s * 0.26, 0);
-      ctx.lineTo(-s * 0.52, -s * 0.22);
-      ctx.lineTo(-s * 0.52, s * 0.22);
+      ctx.lineTo(-s * 0.55, -s * 0.24);
+      ctx.lineTo(-s * 0.55, s * 0.24);
       ctx.closePath();
       ctx.fill();
 
-      // Shiny fish body
+      // Shiny silver or GOLDEN body
       const grad = ctx.createLinearGradient(0, -s * 0.22, 0, s * 0.22);
-      grad.addColorStop(0, '#38bdf8');
-      grad.addColorStop(0.55, '#e0f2fe');
-      grad.addColorStop(1, '#bae6fd');
+      if (fish.golden) {
+        grad.addColorStop(0, '#f59e0b');
+        grad.addColorStop(0.5, '#fef08a');
+        grad.addColorStop(1, '#fbbf24');
+      } else {
+        grad.addColorStop(0, '#38bdf8');
+        grad.addColorStop(0.55, '#e0f2fe');
+        grad.addColorStop(1, '#bae6fd');
+      }
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.ellipse(0, 0, s * 0.36, s * 0.19, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, s * 0.37, s * 0.2, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#0369a1';
-      ctx.lineWidth = Math.max(1.2, s * 0.04);
+      ctx.strokeStyle = fish.golden ? '#b45309' : '#0369a1';
+      ctx.lineWidth = Math.max(1.4, s * 0.045);
       ctx.stroke();
 
-      // Eye
+      // Panicked big googly eye when tossed or flopping!
+      const panicked = fish.state === 'airborne' || fish.state === 'loose';
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(s * 0.19, -s * 0.04, panicked ? s * 0.095 : s * 0.06, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(s * 0.2, -s * 0.04, s * 0.045, 0, Math.PI * 2);
+      ctx.arc(s * 0.2, -s * 0.04, panicked ? s * 0.036 : s * 0.04, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
@@ -1607,12 +2146,11 @@ function pushFish3D(drawList, cam) {
 function pushSeagull3D(drawList, decalList, cam) {
   if (!seagull) return;
 
-  // Draw dashed red flight danger path on the iceberg!
   const pStart = project(cam, iceToWorld(seagull.startX * 0.45, 0.06, seagull.startZ * 0.45, tiltX, tiltZ));
   const pEnd = project(cam, iceToWorld(seagull.endX * 0.45, 0.06, seagull.endZ * 0.45, tiltX, tiltZ));
   if (pStart && pEnd) {
     decalList.push(() => {
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.78)';
       ctx.lineWidth = 4;
       ctx.setLineDash([10, 8]);
       ctx.beginPath();
@@ -1625,21 +2163,20 @@ function pushSeagull3D(drawList, decalList, cam) {
 
   if (seagull.phase !== 'swoop') return;
 
-  // Shadow on ice
   const shPr = project(cam, iceToWorld(seagull.x, 0.05, seagull.z, tiltX, tiltZ));
   if (shPr) {
     decalList.push(() => {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.26)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.3)';
       ctx.beginPath();
-      ctx.ellipse(shPr.sx, shPr.sy, shPr.scale * 0.65, shPr.scale * 0.28, 0, 0, Math.PI * 2);
+      ctx.ellipse(shPr.sx, shPr.sy, shPr.scale * 0.85, shPr.scale * 0.34, 0, 0, Math.PI * 2);
       ctx.fill();
     });
   }
 
   const pr = project(cam, [seagull.x, seagull.y, seagull.z]);
   if (!pr) return;
-  const s = pr.scale * 1.25;
-  const flap = Math.sin(time * 20) * s * 0.3;
+  const s = pr.scale * 1.28;
+  const flap = Math.sin(time * 20) * s * 0.32;
   const faceRight = seagull.dirX >= 0 ? 1 : -1;
 
   drawList.push({
@@ -1653,9 +2190,9 @@ function pushSeagull3D(drawList, decalList, cam) {
       ctx.lineWidth = Math.max(4, s * 0.14);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-s * 0.65, -flap);
+      ctx.moveTo(-s * 0.68, -flap);
       ctx.quadraticCurveTo(-s * 0.22, -s * 0.28, 0, 0);
-      ctx.quadraticCurveTo(s * 0.22, -s * 0.28, s * 0.58, -flap);
+      ctx.quadraticCurveTo(s * 0.22, -s * 0.28, s * 0.62, -flap);
       ctx.stroke();
 
       ctx.fillStyle = '#ffffff';
@@ -1666,7 +2203,7 @@ function pushSeagull3D(drawList, decalList, cam) {
       ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
       ctx.moveTo(s * 0.36, -s * 0.06);
-      ctx.lineTo(s * 0.66, s * 0.02);
+      ctx.lineTo(s * 0.68, s * 0.02);
       ctx.lineTo(s * 0.36, s * 0.1);
       ctx.closePath();
       ctx.fill();
@@ -1681,13 +2218,34 @@ function pushSeagull3D(drawList, decalList, cam) {
   });
 }
 
+function drawStarburstPolygon(sx, sy, outerR, innerR, spikes, rot, color, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(sx, sy);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < spikes * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i * Math.PI) / spikes;
+    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
 function draw() {
   ctx.save();
   if (shake > 0) {
     ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   }
 
-  // 1. Ocean & Sky gradient background
+  // 1. Ocean & Sky
   const horizonY = H * 0.16;
   const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
   skyGrad.addColorStop(0, '#0a2540');
@@ -1702,7 +2260,6 @@ function draw() {
   ctx.fillStyle = seaGrad;
   ctx.fillRect(0, horizonY, W, H - horizonY);
 
-  // Subtle animated sea waves
   ctx.strokeStyle = 'rgba(125, 211, 252, 0.14)';
   ctx.lineWidth = 1.6;
   for (let row = 0; row < 10; row++) {
@@ -1715,20 +2272,66 @@ function draw() {
     ctx.stroke();
   }
 
-  // 2. Camera (3/4 elevated 3D perspective)
-  currentCam = makeCamera([0, 11.4, 13.8], [0, -0.45, 0.35], 44);
+  // 2. Dynamic 3D Camera (supports punchy micro-zoom & Game Over disaster zoom!)
+  const camFov = 44 / camZoom;
+  currentCam = makeCamera([camFocusX * 0.4, 11.4, 13.8 + camFocusZ * 0.2], [camFocusX, -0.45, camFocusZ], camFov);
   const cam = currentCam;
   const centerProj = project(cam, [0, 0, 0]);
   const centerZ = centerProj ? centerProj.z : 17.8;
 
-  const backList = [];   // Pass 1: Ocean entities behind iceberg
-  const decalList = [];  // Pass 2b: Decals flat on the ice surface
-  const fgList = [];     // Pass 3: Characters on top & front ocean entities
+  const backList = [];
+  const decalList = [];
+  const fgList = [];
 
-  // 3. Circling 3D Orca fins in the ocean around the iceberg
+  // 2b. Ocean Ripples & Drifting Broken Ice Chunks
+  for (const r of ripples) {
+    const rp = project(cam, [r.x, 0.02, r.z]);
+    if (!rp) continue;
+    const alpha = (r.life / r.maxLife) * 0.78;
+    const targetList = rp.z > centerZ ? backList : fgList;
+    targetList.push({
+      z: rp.z + 0.2,
+      draw: () => {
+        ctx.strokeStyle = `rgba(224, 242, 254, ${alpha})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(rp.sx, rp.sy, rp.scale * r.r, rp.scale * r.r * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      },
+    });
+  }
+
+  for (const c of iceChunks) {
+    const cp = project(cam, [c.x, -0.05, c.z]);
+    if (!cp) continue;
+    const targetList = cp.z > centerZ ? backList : fgList;
+    const alpha = Math.min(1, c.life);
+    targetList.push({
+      z: cp.z,
+      draw: () => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(cp.sx, cp.sy);
+        ctx.rotate(c.rot);
+        const sz = cp.scale * c.size;
+        ctx.fillStyle = '#bae6fd';
+        ctx.beginPath();
+        ctx.moveTo(-sz, -sz * 0.4);
+        ctx.lineTo(sz * 0.8, -sz * 0.6);
+        ctx.lineTo(sz, sz * 0.4);
+        ctx.lineTo(-sz * 0.6, sz * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      },
+    });
+  }
+
+  // 3. Circling 3D Orca fins (swim faster when player is near edge!)
+  const orcaSpeedBoost = player.nearEdge ? 1.85 : 1.0;
   for (let k = 0; k < 2; k++) {
-    const oa = time * (0.42 + k * 0.12) + k * Math.PI;
-    const or = CONFIG.ICE_BASE_RADIUS + 2.6 + k * 0.9;
+    const oa = time * (0.42 + k * 0.12) * orcaSpeedBoost + k * Math.PI;
+    const or = CONFIG.ICE_BASE_RADIUS + (player.nearEdge ? 1.85 : 2.6) + k * 0.85;
     const op = project(cam, [Math.cos(oa) * or, 0.1, Math.sin(oa) * or]);
     if (op) {
       const finDir = -Math.sin(oa) >= 0 ? 1 : -1;
@@ -1736,14 +2339,14 @@ function draw() {
       targetList.push({
         z: op.z,
         draw: () => {
-          const s = op.scale * 0.65;
+          const s = op.scale * 0.68;
           ctx.save();
           ctx.translate(op.sx, op.sy);
           ctx.scale(finDir, 1);
           ctx.fillStyle = '#0f172a';
           ctx.beginPath();
           ctx.moveTo(-s * 0.5, s * 0.3);
-          ctx.quadraticCurveTo(-s * 0.1, -s * 0.85, s * 0.45, -s * 0.65);
+          ctx.quadraticCurveTo(-s * 0.1, -s * 0.88, s * 0.46, -s * 0.66);
           ctx.quadraticCurveTo(s * 0.2, 0, s * 0.5, s * 0.3);
           ctx.closePath();
           ctx.fill();
@@ -1753,10 +2356,30 @@ function draw() {
     }
   }
 
-  // 4. Collect Fish Landing Ring & Seagull Decals
+  // 4. Water Plumes
+  for (const pl of plumes) {
+    const pp = project(cam, [pl.x, 0, pl.z]);
+    if (!pp) continue;
+    const u = 1 - pl.life / pl.maxLife;
+    const curH = Math.sin(u * Math.PI) * pl.h * pp.scale;
+    const curW = pl.w * pp.scale * (0.7 + u * 0.6);
+    const targetList = pp.z > centerZ ? backList : fgList;
+    targetList.push({
+      z: pp.z - 0.1,
+      draw: () => {
+        ctx.fillStyle = `rgba(224, 242, 254, ${(1 - u) * 0.85})`;
+        ctx.beginPath();
+        ctx.moveTo(pp.sx - curW, pp.sy);
+        ctx.quadraticCurveTo(pp.sx, pp.sy - curH * 1.4, pp.sx + curW, pp.sy);
+        ctx.closePath();
+        ctx.fill();
+      },
+    });
+  }
+
+  // 5. Fish Landing Ring & Enemies
   pushFishShadowAndLanding(decalList, cam);
 
-  // 5. Enemies & Telegraph Rings
   for (const e of enemies) {
     if (e.state === 'telegraph') {
       const tp = project(cam, [e.x, 0.05, e.z]);
@@ -1801,6 +2424,8 @@ function draw() {
   pushPenguin(playerBehind ? backList : fgList, decalList, cam, player.x, player.y, player.z, {
     isPlayer: true,
     holding: fish.state === 'held',
+    panic: player.nearEdge || fish.state === 'loose' || fish.state === 'stolen',
+    squash: player.squash,
     facingAngle: player.facingAngle,
     slapTimer: player.slapTimer,
     slapAngle: player.slapAngle,
@@ -1809,13 +2434,11 @@ function draw() {
     falling: player.falling,
   });
 
-  // 7. The Fish!
+  // 7. Fish & Seagull
   pushFish3D(fgList, cam);
-
-  // 8. Seagull!
   pushSeagull3D(fgList, decalList, cam);
 
-  // 9. 3D Particles
+  // 8. Particles, Feathers & Starbursts
   for (const pt of particles) {
     const pr = project(cam, [pt.x, pt.y, pt.z]);
     if (!pr) continue;
@@ -1833,7 +2456,40 @@ function draw() {
     });
   }
 
-  // Execute 3 Passes in order!
+  for (const f of feathers) {
+    const pr = project(cam, [f.x, f.y, f.z]);
+    if (!pr) continue;
+    fgList.push({
+      z: pr.z,
+      draw: () => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, f.life / 0.5));
+        ctx.translate(pr.sx, pr.sy);
+        ctx.rotate(f.rot);
+        const fs = pr.scale * 0.18;
+        ctx.fillStyle = f.dark ? '#1e293b' : '#f8fafc';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, fs, fs * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      },
+    });
+  }
+
+  for (const sb of starbursts) {
+    const pr = project(cam, iceToWorld(sb.lx, sb.ly, sb.lz, tiltX, tiltZ));
+    if (!pr) continue;
+    const u = 1 - sb.life / sb.maxLife;
+    fgList.push({
+      z: pr.z - 0.5,
+      draw: () => {
+        const rad = pr.scale * sb.size * (0.45 + u * 0.95);
+        drawStarburstPolygon(pr.sx, pr.sy, rad, rad * 0.45, 7, sb.rot + u * 0.8, sb.color, 1 - u);
+      },
+    });
+  }
+
+  // Execute 3 Render Passes!
   backList.sort((a, b) => b.z - a.z);
   for (const item of backList) item.draw();
 
@@ -1842,23 +2498,27 @@ function draw() {
   fgList.sort((a, b) => b.z - a.z);
   for (const item of fgList) item.draw();
 
-  // 11. Floating Comic Popups
+  // 9. Floating Comic Popups (with pop-in scale!)
   for (const pop of popups) {
     const pr = project(cam, iceToWorld(pop.lx, pop.ly, pop.lz, tiltX, tiltZ));
     if (!pr) continue;
+    const age = 1 - pop.life / pop.maxLife;
+    const popScale = age < 0.18 ? (0.65 + (age / 0.18) * 0.55) : (1.2 - Math.min(0.2, (age - 0.18) * 0.5));
     ctx.save();
-    ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
-    ctx.font = '900 15px system-ui, sans-serif';
+    ctx.globalAlpha = Math.max(0, Math.min(1, (pop.life / pop.maxLife) * 1.4));
+    ctx.translate(pr.sx, pr.sy);
+    ctx.scale(popScale, popScale);
+    ctx.font = pop.big ? '900 18px system-ui, sans-serif' : '900 15px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.strokeStyle = 'rgba(7, 24, 42, 0.9)';
-    ctx.lineWidth = 4;
-    ctx.strokeText(pop.text, pr.sx, pr.sy);
+    ctx.strokeStyle = 'rgba(7, 24, 42, 0.92)';
+    ctx.lineWidth = 4.5;
+    ctx.strokeText(pop.text, 0, 0);
     ctx.fillStyle = pop.color;
-    ctx.fillText(pop.text, pr.sx, pr.sy);
+    ctx.fillText(pop.text, 0, 0);
     ctx.restore();
   }
 
-  // 12. Foreground Snowflakes
+  // 10. Foreground Snowflakes
   ctx.fillStyle = 'rgba(241, 249, 255, 0.55)';
   for (const s of snow) {
     ctx.beginPath();
