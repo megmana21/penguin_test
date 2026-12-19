@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CÁ CỦA TAO! — 3D Penguin Iceberg Prototype</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Top HUD -->
+    <header class="hud-top">
+      <div class="hud-group">
+        <div class="stat-pill">
+          <span class="label">ĐIỂM</span>
+          <span id="scoreVal" class="value">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="label">KỶ LỤC</span>
+          <span id="bestVal" class="value muted">0</span>
+        </div>
+        <div id="comboPill" class="stat-pill combo hidden">
+          <span class="label">TUNG HỨNG</span>
+          <span id="comboVal" class="value">x2</span>
+        </div>
+      </div>
+
+      <!-- Current Action Mode Indicator (Core rule: 1 action at a time!) -->
+      <div id="actionBanner" class="action-banner holding">
+        <span id="actionIcon">🐟</span>
+        <div>
+          <div id="actionTitle" class="action-title">ĐANG ÔM CÁ — KHÔNG ĐÁNH ĐƯỢC!</div>
+          <div id="actionSub" class="action-sub">Bấm SPACE hoặc CLICK để TUNG CÁ lên trời</div>
+        </div>
+      </div>
+
+      <div class="hud-group right">
+        <!-- 2D Tilt Compass -->
+        <div class="tilt-box" title="Độ nghiêng tảng băng 360°">
+          <div class="tilt-ring">
+            <div class="tilt-cross-h"></div>
+            <div class="tilt-cross-v"></div>
+            <div id="tiltDot" class="tilt-dot"></div>
+          </div>
+          <span class="tilt-label">NGHIÊNG</span>
+        </div>
+
+        <button id="soundBtn" class="icon-btn" title="Bật/Tắt âm thanh">🔊</button>
+        <button id="restartBtn" class="icon-btn" title="Chơi lại (R)">↻</button>
+      </div>
+    </header>
+
+    <!-- Seagull / Event Warning -->
+    <div id="warningBanner" class="warning-banner hidden">
+      ⚠️ CHIM HẢI ÂU SẮP SÀ NGANG — ĐỪNG TUNG CÁ!
+    </div>
+
+    <!-- Bottom Controls Hint -->
+    <footer class="hud-bottom">
+      <div class="controls-bar">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑↓←→</kbd> Di chuyển 360°</span>
+        <span class="sep">•</span>
+        <span><kbd>SPACE</kbd> / <kbd>Click Trái</kbd> <strong>Ôm cá → Tung lên</strong> | <strong>Tay không → Vỗ cánh tát!</strong></span>
+        <span class="sep">•</span>
+        <span><kbd>R</kbd> Chơi lại</span>
+      </div>
+    </footer>
+
+    <!-- Start Overlay -->
+    <div id="startOverlay" class="overlay">
+      <div class="modal-card">
+        <div class="badge">GAME JAM PROTOTYPE • 3D 3/4 VIEW</div>
+        <h1>🐧 CÁ CỦA TAO! 🐟</h1>
+        <p class="tagline">Trong 1 lúc chỉ làm được <strong>1 việc</strong>: Giữ cá — hoặc Tát địch!</p>
+
+        <div class="rules-grid">
+          <div class="rule-item">
+            <div class="rule-icon">🐟</div>
+            <div>
+              <strong>1. Tung cá để rảnh tay</strong>
+              <p>Đang ôm cá không đánh được. Bấm <code>SPACE</code> / <code>Click</code> để tung cá lên trời rồi quay lại bóng đổ hứng!</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <div class="rule-icon">💥</div>
+            <div>
+              <strong>2. Tát lũ báo thủ xuống biển</strong>
+              <p>Lúc cá đang bay, bấm <code>SPACE</code> / <code>Click</code> vỗ cánh hất Cánh cụt cướp cá &amp; đẩy Hải cẩu béo xuống nước.</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <div class="rule-icon">🧊</div>
+            <div>
+              <strong>3. Tảng băng bập bênh 360°</strong>
+              <p>Hải cẩu béo làm nghiêng hẳn tảng băng! Hứng hụt cá là cá giãy trượt thẳng xuống biển.</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <div class="rule-icon">🦅</div>
+            <div>
+              <strong>4. Coi chừng Chim hải âu</strong>
+              <p>Thấy báo động Hải âu sà ngang thì <strong>ôm chặt cá</strong> — tung lên là nó quắp mất!</p>
+            </div>
+          </div>
+        </div>
+
+        <button id="playBtn" class="primary-btn">CHƠI NGAY (SPACE)</button>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameOverOverlay" class="overlay hidden">
+      <div class="modal-card gameover-card">
+        <div id="goBadge" class="badge danger">MẤT CÁ RỒI!</div>
+        <h2 id="goTitle">TÕM!!</h2>
+        <p id="goReason" class="tagline"></p>
+
+        <div class="summary-row">
+          <div class="summary-stat">
+            <span>Điểm</span>
+            <strong id="goScore">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span>Kỷ lục</span>
+            <strong id="goBest">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span>Địch bị tát</span>
+            <strong id="goKOs">0</strong>
+          </div>
+        </div>
+
+        <button id="retryBtn" class="primary-btn">CHƠI LẠI NGAY (SPACE / R)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
