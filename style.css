@@ -124,7 +124,8 @@ img.pixel-icon,
 .setting-row,
 .summary-stat,
 .primary-btn,
-.secondary-btn {
+.secondary-btn,
+.lang-btn {
   image-rendering: pixelated;
   border-style: solid;
   border-image-repeat: stretch;
@@ -141,10 +142,11 @@ img.pixel-icon,
   justify-content: space-between;
   gap: 12px;
   pointer-events: none;
-  z-index: 10;
 }
 
 .hud-left {
+  position: relative;
+  z-index: 10;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -199,8 +201,53 @@ img.pixel-icon,
   100% { transform: scale(1); }
 }
 
+/* Quick Language Switcher Button (floats above overlays too) */
+.lang-btn {
+  position: relative;
+  z-index: 30;
+  border-width: 10px;
+  border-image-source: url("kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0015.png");
+  border-image-slice: 7 fill;
+  background: transparent;
+  padding: 2px 8px;
+  height: 52px;
+  min-width: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: #ffffff;
+  filter: drop-shadow(0 4px 0 rgba(7, 24, 42, 0.55));
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.lang-flag {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.lang-code {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-shadow: 0 1.5px 0 #1e293b;
+}
+
+.lang-btn:hover {
+  filter: brightness(1.1) drop-shadow(0 4px 0 rgba(7, 24, 42, 0.55));
+}
+
+.lang-btn:active {
+  transform: translateY(2px);
+  filter: brightness(0.95) drop-shadow(0 2px 0 rgba(7, 24, 42, 0.55));
+}
+
 /* Single Compact Menu Button */
 .menu-btn {
+  position: relative;
+  z-index: 10;
   border-width: 10px;
   border-image-source: url("kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0015.png");
   border-image-slice: 7 fill;

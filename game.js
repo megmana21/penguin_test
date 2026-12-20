@@ -47,6 +47,7 @@ const scoreVal = document.getElementById('scoreVal');
 const comboPill = document.getElementById('comboPill');
 const comboVal = document.getElementById('comboVal');
 const warningBanner = document.getElementById('warningBanner');
+const langBtn = document.getElementById('langBtn');
 const menuBtn = document.getElementById('menuBtn');
 const pauseOverlay = document.getElementById('pauseOverlay');
 const resumeBtn = document.getElementById('resumeBtn');
@@ -146,11 +147,11 @@ const SFX = (() => {
 
   function syncMuteButtons() {
     if (soundBtn) {
-      soundBtn.textContent = muted ? 'TẮT' : 'BẬT';
+      soundBtn.textContent = I18N.t(muted ? 'settings.off' : 'settings.on');
       soundBtn.classList.toggle('muted', muted);
     }
     if (musicBtn) {
-      musicBtn.textContent = musicMuted ? 'TẮT' : 'BẬT';
+      musicBtn.textContent = I18N.t(musicMuted ? 'settings.off' : 'settings.on');
       musicBtn.classList.toggle('muted', musicMuted);
     }
     if (musicVolSlider) {
@@ -394,6 +395,7 @@ const SFX = (() => {
     stopTransient() {
       stopAllClips();
     },
+    syncMuteButtons,
     toss(combo = 0) {
       const base = 320 + Math.min(combo, 6) * 45;
       tone(base, base * 2.25, 0.16, 'triangle', 0.16);
@@ -716,7 +718,7 @@ let shockwaves = [];
 let iceChunks = [];
 let popups = [];
 
-const ORCA_QUOTES = ['10/10!', 'NGON!', 'TÕM ĐẸP!', 'QUÁ ĐÃ!', 'THÊM CON NỮA!'];
+let lastGameOverKey = null;
 
 let snow = Array.from({ length: 44 }, () => ({
   x: Math.random() * 1400,
@@ -924,7 +926,7 @@ function triggerGoldenShockwave(lx, lz) {
   SFX.goldenWave();
   shake = Math.max(shake, 10);
   camZoom = Math.min(1.12, camZoom + 0.055);
-  addPopup(lx, 2.4, lz, 'SÓNG CÁ VÀNG!!', '#fde047', true);
+  addPopup(lx, 2.4, lz, I18N.t('pop.goldenWave'), '#fde047', true);
 
   for (const e of enemies) {
     if (e.state !== 'active') continue;
@@ -951,19 +953,25 @@ function triggerGoldenShockwave(lx, lz) {
   }
 }
 
+function renderGameOverText(reasonKey) {
+  if (!reasonKey) return;
+  goBadge.textContent = I18N.t(`go.${reasonKey}.badge`);
+  goTitle.textContent = I18N.t(`go.${reasonKey}.title`);
+  goReason.textContent = I18N.t(`go.${reasonKey}.reason`);
+}
+
 // Dramatic 0.75s slow-mo zoom on the disaster before showing the Game Over card!
-function triggerGameOver(badgeText, titleText, reasonText, focusX = 0, focusZ = 0, loseKind = 'fish') {
+function triggerGameOver(reasonKey, focusX = 0, focusZ = 0, loseKind = 'fish') {
   if (state === 'dying' || state === 'gameover') return;
   state = 'dying';
+  lastGameOverKey = reasonKey;
   SFX.pauseMusicForGameOver();
   SFX.lose(loseKind);
   shake = 15;
   warningBanner.classList.add('hidden');
   pendingGameOver = {
     timer: 0.75,
-    badgeText,
-    titleText,
-    reasonText,
+    reasonKey,
     focusX,
     focusZ,
   };
@@ -974,9 +982,7 @@ function finalizeGameOver() {
   const p = pendingGameOver;
   pendingGameOver = null;
   state = 'gameover';
-  goBadge.textContent = p.badgeText;
-  goTitle.textContent = p.titleText;
-  goReason.textContent = p.reasonText;
+  renderGameOverText(p.reasonKey);
   goScore.textContent = String(score);
   goBest.textContent = String(best);
   goKOs.textContent = String(totalKOs);
@@ -1064,7 +1070,7 @@ function handleSmartAction(aimWorld = null) {
     juggleKOs = 0;
 
     SFX.toss(juggleCombo);
-    addPopup(player.x, 1.85, player.z, fish.golden ? 'TUNG CÁ VÀNG!' : 'TUNG CÁ!', fish.golden ? '#fde047' : '#38bdf8');
+    addPopup(player.x, 1.85, player.z, I18N.t(fish.golden ? 'pop.goldenToss' : 'pop.toss'), fish.golden ? '#fde047' : '#38bdf8');
     updateActionBanner();
     return;
   }
@@ -1103,7 +1109,7 @@ function handleSmartAction(aimWorld = null) {
       addScore(2);
       SFX.toss(juggleCombo);
       addStarburst(fish.x, fish.y, fish.z, '#fde047', 1.0);
-      addPopup(fish.x, 2.2, fish.z, `TUNG NỐI x${juggleCombo}!`, '#fde047', true);
+      addPopup(fish.x, 2.2, fish.z, I18N.t('pop.volley', { n: juggleCombo }), '#fde047', true);
       comboVal.textContent = `x${juggleCombo}`;
       comboPill.classList.remove('hidden');
       camZoom = Math.min(1.1, camZoom + 0.035);
@@ -1142,12 +1148,11 @@ function handleSmartAction(aimWorld = null) {
         fish.vz = -e.z * 0.45;
         triggerSlowMo(0.28, 0.35);
         addStarburst(e.x, 1.2, e.z, '#4ade80', 1.45);
-        addPopup(e.x, 2.4, e.z, 'CỨU CÁ THẦN SẦU!', '#4ade80', true);
+        addPopup(e.x, 2.4, e.z, I18N.t('pop.clutchSave'), '#4ade80', true);
         updateActionBanner();
       } else {
         addStarburst(e.x, 0.9, e.z, '#fef08a', 1.05);
-        const words = ['BỐP!', 'QUẠC!', 'NOOT!', 'CHÁT!'];
-        addPopup(e.x, 1.6, e.z, words[Math.floor(Math.random() * words.length)], '#fb923c');
+        addPopup(e.x, 1.6, e.z, I18N.tRandom('pool.slap'), '#fb923c');
       }
 
       e.state = 'knocked';
@@ -1176,11 +1181,11 @@ function handleSmartAction(aimWorld = null) {
         e.rotSpeed = 6.5;
         e.knockedByPlayer = true;
         addStarburst(e.x, 1.1, e.z, '#facc15', 1.5);
-        addPopup(e.x, 2.0, e.z, 'BAY HẢI CẨU!', '#facc15', true);
+        addPopup(e.x, 2.0, e.z, I18N.t('pop.sealKO'), '#facc15', true);
         camZoom = Math.min(1.12, camZoom + 0.06);
       } else {
         addStarburst(e.x, 0.9, e.z, '#fde68a', 1.1);
-        addPopup(e.x, 1.7, e.z, `BOING! (${e.hp} phát nữa)`, '#fde68a');
+        addPopup(e.x, 1.7, e.z, I18N.t('pop.sealHit', { n: e.hp }), '#fde68a');
         camZoom = Math.min(1.08, camZoom + 0.03);
       }
       player.vx -= nx * 2.2;
@@ -1192,7 +1197,7 @@ function handleSmartAction(aimWorld = null) {
   }
 
   if (hitCount >= 2) {
-    addPopup(player.x, 2.5, player.z, `TÁT ĐÔI x${hitCount}!!`, '#fde047', true);
+    addPopup(player.x, 2.5, player.z, I18N.t('pop.multiSlap', { n: hitCount }), '#fde047', true);
   }
 
   if (!hitAny) {
@@ -1246,6 +1251,7 @@ canvas.addEventListener('pointerdown', (e) => {
   handleSmartAction(worldPt);
 });
 
+if (langBtn) langBtn.addEventListener('click', (e) => { e.stopPropagation(); I18N.cycleLang(); });
 if (menuBtn) menuBtn.addEventListener('click', () => { SFX.unlock(); togglePauseMenu(); });
 if (resumeBtn) resumeBtn.addEventListener('click', () => { SFX.unlock(); togglePauseMenu(false); });
 if (musicBtn) musicBtn.addEventListener('click', () => { SFX.unlock(); SFX.toggleMusic(); });
@@ -1506,13 +1512,8 @@ function update(rawDt) {
       player.vy = 1.4;
       const wp = iceToWorld(player.x, 0, player.z, tiltX, tiltZ);
       addSplash(wp[0], 0, wp[2], 20, '#e0f2fe', true);
-      addPopup(player.x, 1.3, player.z, 'Á Á Á!!', '#f87171', true);
-      triggerGameOver(
-        'RƠI XUỐNG BIỂN!',
-        'TÕM!!',
-        'Bạn trượt chân khỏi tảng băng vào đúng tầm ngắm của Cá voi sát thủ!',
-        player.x, player.z, 'fall'
-      );
+      addPopup(player.x, 1.3, player.z, I18N.t('pop.playerFall'), '#f87171', true);
+      triggerGameOver('fallPlayer', player.x, player.z, 'fall');
     }
   } else {
     player.vy -= 18 * dt;
@@ -1563,7 +1564,7 @@ function update(rawDt) {
           addScore(bonus);
           comboVal.textContent = `x${juggleCombo}`;
           comboPill.classList.remove('hidden');
-          addPopup(player.x, 2.25, player.z, `TUNG HỨNG +${bonus}!`, '#fde047', true);
+          addPopup(player.x, 2.25, player.z, I18N.t('pop.juggleBonus', { n: bonus }), '#fde047', true);
           if (fish.golden) {
             triggerGoldenShockwave(player.x, player.z);
           }
@@ -1571,7 +1572,7 @@ function update(rawDt) {
           juggleCombo = 0;
           fish.golden = false;
           comboPill.classList.add('hidden');
-          addPopup(player.x, 1.85, player.z, 'CHỤP ĐƯỢC!', '#67e8f9');
+          addPopup(player.x, 1.85, player.z, I18N.t('pop.caught'), '#67e8f9');
         }
         juggleKOs = 0;
         SFX.catchFish(juggleCombo);
@@ -1581,12 +1582,7 @@ function update(rawDt) {
           fish.state = 'lost';
           const wp = iceToWorld(fish.x, 0, fish.z, tiltX, tiltZ);
           addSplash(wp[0], 0, wp[2], 18, '#bae6fd', true);
-          triggerGameOver(
-            'RỚT CÁ XUỐNG BIỂN!',
-            'MẤT BỮA TRƯA!',
-            'Bạn tung con cá bay thẳng ra ngoài mép băng rơi tõm xuống biển rồi!',
-            fish.x, fish.z
-          );
+          triggerGameOver('fishAirLost', fish.x, fish.z);
         } else {
           fish.state = 'loose';
           fish.y = 0.22;
@@ -1596,7 +1592,7 @@ function update(rawDt) {
           juggleKOs = 0;
           comboPill.classList.add('hidden');
           SFX.flop();
-          addPopup(fish.x, 1.3, fish.z, 'HỨNG HỤT! VỚT GẤP!', '#f87171', true);
+          addPopup(fish.x, 1.3, fish.z, I18N.t('pop.missed'), '#f87171', true);
           updateActionBanner();
         }
       }
@@ -1634,11 +1630,11 @@ function update(rawDt) {
           triggerSlowMo(0.24, 0.38);
           addScore(2);
           addStarburst(fish.x, 0.8, fish.z, '#4ade80', 1.3);
-          addPopup(player.x, 2.2, player.z, 'VỚT PHÚT CHÓT +2!', '#4ade80', true);
+          addPopup(player.x, 2.2, player.z, I18N.t('pop.clutchScoop'), '#4ade80', true);
           SFX.catchFish(4, true);
         } else {
           SFX.catchFish(0, false);
-          addPopup(player.x, 1.7, player.z, 'VỚT LẠI ĐƯỢC RỒI!', '#4ade80');
+          addPopup(player.x, 1.7, player.z, I18N.t('pop.gotBack'), '#4ade80');
         }
         updateActionBanner();
       }
@@ -1648,12 +1644,7 @@ function update(rawDt) {
       fish.state = 'lost';
       const wp = iceToWorld(fish.x, 0, fish.z, tiltX, tiltZ);
       addSplash(wp[0], 0, wp[2], 20, '#bae6fd', true);
-      triggerGameOver(
-        'CÁ TRƯỢT XUỐNG BIỂN!',
-        'TÕM!!',
-        'Con cá giãy đành đạch trượt theo tảng băng nghiêng rơi mất xuống biển rồi!',
-        fish.x, fish.z
-      );
+      triggerGameOver('fishSlidOff', fish.x, fish.z);
     }
   } else if (fish.state === 'stolen' && fish.thief) {
     const t = fish.thief;
@@ -1709,13 +1700,8 @@ function update(rawDt) {
           seagull.stoleFish = true;
           fish.state = 'lost';
           SFX.screech();
-          addPopup(seagull.x, seagull.y + 0.9, seagull.z, 'QUẮP ĐƯỢC CÁ RỒI!!', '#ef4444', true);
-          triggerGameOver(
-            'HẢI ÂU QUẮP MẤT CÁ!',
-            'BỊ CƯỚP TRÊN KHÔNG!',
-            'Thấy báo động Chim hải âu thì nhớ ôm chặt cá, đừng tung lên trời nhé!',
-            seagull.x, seagull.z, 'stolen'
-          );
+          addPopup(seagull.x, seagull.y + 0.9, seagull.z, I18N.t('pop.snatched'), '#ef4444', true);
+          triggerGameOver('seagullStole', seagull.x, seagull.z, 'stolen');
         }
       }
 
@@ -1773,7 +1759,7 @@ function update(rawDt) {
           SFX.sealArrive();
           SFX.creak();
           addSnowSpray(e.x, e.z, 0, 0, 10);
-          addPopup(e.x, 1.7, e.z, 'RẦM! HẢI CẨU!', '#fbbf24', true);
+          addPopup(e.x, 1.7, e.z, I18N.t('pop.sealLand'), '#fbbf24', true);
         }
       }
       continue;
@@ -1799,7 +1785,7 @@ function update(rawDt) {
             other.knockedByPlayer = true;
             addStarburst(other.x, 1.0, other.z, '#4ade80', 1.25);
             addFeathers(other.x, 0.8, other.z, 8);
-            addPopup(other.x, 2.0, other.z, 'BOWLING!', '#4ade80', true);
+            addPopup(other.x, 2.0, other.z, I18N.t('pop.bowling'), '#4ade80', true);
             hitstop = 0.045;
             camZoom = Math.min(1.12, camZoom + 0.04);
             SFX.slap();
@@ -1822,11 +1808,10 @@ function update(rawDt) {
           const pts = e.type === 'seal' ? 3 : 1;
           addScore(pts);
           if (fish.state === 'airborne') juggleKOs++;
-          addPopup(e.x, 1.1, e.z, e.type === 'seal' ? 'TÕM! +3' : 'TÕM! +1', '#38bdf8');
+          addPopup(e.x, 1.1, e.z, I18N.t('pop.splashPts', { n: pts }), '#38bdf8');
           // Occasional Orca comedic cheer!
           if (Math.random() < 0.35 || e.type === 'seal') {
-            const q = ORCA_QUOTES[Math.floor(Math.random() * ORCA_QUOTES.length)];
-            addPopup(e.x * 1.15, 0.5, e.z * 1.15, `🐋 ${q}`, '#bae6fd');
+            addPopup(e.x * 1.15, 0.5, e.z * 1.15, `🐋 ${I18N.tRandom('pool.orca')}`, '#bae6fd');
           }
         }
         enemies.splice(i, 1);
@@ -1900,7 +1885,7 @@ function update(rawDt) {
         fish.thief = e;
         SFX.bump();
         SFX.stealLaugh();
-        addPopup(e.x, 1.9, e.z, 'HEHE! CÁ CỦA TAO!', '#ef4444', true);
+        addPopup(e.x, 1.9, e.z, I18N.t('pop.thiefGrab'), '#ef4444', true);
         updateActionBanner();
       }
     }
@@ -1937,10 +1922,10 @@ function update(rawDt) {
           fish.vy = 4.5;
           player.pickupCooldown = 0.45;
           addStarburst(player.x, 0.9, player.z, '#f87171', 1.15);
-          addPopup(player.x, 2.0, player.z, 'BỊ HÚC VĂNG CÁ!!', '#ef4444', true);
+          addPopup(player.x, 2.0, player.z, I18N.t('pop.knockedLoose'), '#ef4444', true);
           updateActionBanner();
         } else {
-          addPopup(player.x, 1.6, player.z, 'ỐI TRƠN!', '#fb923c');
+          addPopup(player.x, 1.6, player.z, I18N.t('pop.slippery'), '#fb923c');
         }
       }
     }
@@ -1951,12 +1936,7 @@ function update(rawDt) {
         fish.state = 'lost';
         const wp = iceToWorld(e.x, 0, e.z, tiltX, tiltZ);
         addSplash(wp[0], 0, wp[2], 20, '#e0f2fe', true);
-        triggerGameOver(
-          'CÁ BỊ CƯỚP MẤT!',
-          'MẤT TRẮNG!!',
-          'Thằng cánh cụt báo thủ đã cười đểu tha con cá nhảy xuống biển tẩu thoát rồi!',
-          e.x, e.z, 'stolen'
-        );
+        triggerGameOver('thiefEscaped', e.x, e.z, 'stolen');
       } else {
         e.state = 'knocked';
         e.vy = 1.2;
@@ -2212,7 +2192,7 @@ function pushFishShadowAndLanding(decalList, cam) {
     ctx.fillStyle = onIce ? '#fef08a' : '#fca5a5';
     ctx.font = 'bold 12px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(onIce ? 'HỨNG Ở ĐÂY!' : 'SẮP RƠI XUỐNG BIỂN!', 0, -outerR * 0.62);
+    ctx.fillText(I18N.t(onIce ? 'canvas.catchHere' : 'canvas.fallIntoSea'), 0, -outerR * 0.62);
     ctx.restore();
   });
 }
@@ -2453,7 +2433,7 @@ function pushSeal(drawList, decalList, cam, e) {
       ctx.fillStyle = '#fde047';
       ctx.font = `bold ${Math.max(11, Math.round(s * 0.22))}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('⚖ NẶNG!', 0, -s * 0.72);
+      ctx.fillText(I18N.t('canvas.heavySeal'), 0, -s * 0.72);
       ctx.restore();
     },
   });
@@ -2924,9 +2904,9 @@ function draw() {
     ctx.textAlign = 'center';
     ctx.strokeStyle = 'rgba(7, 24, 42, 0.92)';
     ctx.lineWidth = 4.5;
-    ctx.strokeText(pop.text, 0, 0);
+    ctx.strokeText(pop.text, 0, 0, W * 0.7);
     ctx.fillStyle = pop.color;
-    ctx.fillText(pop.text, 0, 0);
+    ctx.fillText(pop.text, 0, 0, W * 0.7);
     ctx.restore();
   }
 
@@ -2951,5 +2931,13 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
+I18N.onChange(() => {
+  SFX.syncMuteButtons();
+  if (state === 'gameover' && lastGameOverKey) {
+    renderGameOverText(lastGameOverKey);
+  }
+});
+I18N.init();
+SFX.syncMuteButtons();
 resetGame(false);
 requestAnimationFrame(loop);
