@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CÁ CỦA TAO! — 3D Penguin Iceberg Prototype</title>
+  <title>CÁ CỦA TAO! — 3D Penguin Iceberg</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,129 +11,149 @@
     <canvas id="gameCanvas"></canvas>
     <div id="panicVignette" class="panic-vignette"></div>
 
+    <!-- Flappy Bird-style floating Score (Top Center, no box!) -->
+    <div id="scoreDisplay" class="score-floating hidden">
+      <span id="scoreVal" class="score-number">0</span>
+    </div>
+
     <!-- Top HUD -->
     <header class="hud-top">
-      <div class="hud-group">
-        <div class="stat-pill">
-          <span class="label">ĐIỂM</span>
-          <span id="scoreVal" class="value">0</span>
-        </div>
-        <div class="stat-pill">
-          <span class="label">KỶ LỤC</span>
-          <span id="bestVal" class="value muted">0</span>
-        </div>
+      <div class="hud-left">
         <div id="comboPill" class="stat-pill combo hidden">
           <span class="label">TUNG HỨNG</span>
           <span id="comboVal" class="value">x2</span>
         </div>
       </div>
 
-      <!-- Current Action Mode Indicator (Core rule: 1 action at a time!) -->
-      <div id="actionBanner" class="action-banner holding">
-        <span id="actionIcon">🐟</span>
-        <div>
-          <div id="actionTitle" class="action-title">ĐANG ÔM CÁ — KHÔNG ĐÁNH ĐƯỢC!</div>
-          <div id="actionSub" class="action-sub">Bấm SPACE hoặc CLICK để TUNG CÁ lên trời</div>
-        </div>
-      </div>
-
       <div class="hud-group right">
-        <!-- 2D Tilt Compass -->
-        <div class="tilt-box" title="Độ nghiêng tảng băng 360°">
-          <div class="tilt-ring">
-            <div class="tilt-cross-h"></div>
-            <div class="tilt-cross-v"></div>
-            <div id="tiltDot" class="tilt-dot"></div>
-          </div>
-          <span class="tilt-label">NGHIÊNG</span>
-        </div>
-
-        <button id="soundBtn" class="icon-btn" title="Bật/Tắt âm thanh">🔊</button>
-        <button id="restartBtn" class="icon-btn" title="Chơi lại (R)">↻</button>
+        <!-- Single Menu Button (opens Pause / Settings modal) -->
+        <button id="menuBtn" class="menu-btn" title="Menu &amp; Cài đặt (ESC / P)" aria-label="Menu">
+          <span class="menu-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span class="menu-text">MENU</span>
+        </button>
       </div>
     </header>
 
-    <!-- Seagull / Event Warning -->
-    <div id="warningBanner" class="warning-banner hidden">
-      ⚠️ CHIM HẢI ÂU SẮP SÀ NGANG — ĐỪNG TUNG CÁ!
+    <!-- Seagull Warning Ribbon -->
+    <div id="warningBanner" class="warning-banner pixel-ribbon hidden">
+      <img class="warn-cap cap-l" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0043.png" alt="" />
+      <div class="warn-mid">
+        <img class="pixel-icon alert-icon" src="kenney_ui-pack-pixel-adventure/Tiles/Small tiles/Thick outline/tile_0077.png" alt="!" />
+        <span>HẢI ÂU SÀ NGANG — ĐỪNG TUNG CÁ!</span>
+        <img class="pixel-icon alert-icon" src="kenney_ui-pack-pixel-adventure/Tiles/Small tiles/Thick outline/tile_0077.png" alt="!" />
+      </div>
+      <img class="warn-cap cap-r" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0045.png" alt="" />
     </div>
 
-    <!-- Bottom Controls Hint -->
+    <!-- Compact Bottom Controls Hint -->
     <footer class="hud-bottom">
       <div class="controls-bar">
-        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑↓←→</kbd> Di chuyển 360°</span>
+        <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> Di chuyển</span>
         <span class="sep">•</span>
-        <span><kbd>SPACE</kbd> / <kbd>Click Trái</kbd> <strong>Ôm cá → Tung lên</strong> | <strong>Tay không → Vỗ cánh tát!</strong></span>
+        <span><kbd>SPACE</kbd> / <kbd>Click</kbd> Tung cá / Tát</span>
         <span class="sep">•</span>
-        <span><kbd>R</kbd> Chơi lại</span>
+        <span><kbd>ESC</kbd> Menu</span>
       </div>
     </footer>
 
-    <!-- Start Overlay -->
+    <!-- Start Overlay (Minimal 2-line guide!) -->
     <div id="startOverlay" class="overlay">
-      <div class="modal-card">
-        <div class="badge">GAME JAM PROTOTYPE • 3D 3/4 VIEW</div>
-        <h1>🐧 CÁ CỦA TAO! 🐟</h1>
-        <p class="tagline">Trong 1 lúc chỉ làm được <strong>1 việc</strong>: Giữ cá — hoặc Tát địch!</p>
-
-        <div class="rules-grid">
-          <div class="rule-item">
-            <div class="rule-icon">🐟</div>
-            <div>
-              <strong>1. Tung cá để rảnh tay</strong>
-              <p>Đang ôm cá không đánh được. Bấm <code>SPACE</code> / <code>Click</code> để tung cá lên trời rồi quay lại bóng đổ hứng!</p>
-            </div>
+      <div class="modal-wrap start-wrap">
+        <div class="modal-ribbon">
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0043.png" alt="" />
+          <div class="ribbon-mid">
+            <span class="ribbon-text">🐧 CÁ CỦA TAO! 🐟</span>
           </div>
-          <div class="rule-item">
-            <div class="rule-icon">💥</div>
-            <div>
-              <strong>2. Tát lũ báo thủ xuống biển</strong>
-              <p>Lúc cá đang bay, bấm <code>SPACE</code> / <code>Click</code> vỗ cánh hất Cánh cụt cướp cá &amp; đẩy Hải cẩu béo xuống nước.</p>
-            </div>
-          </div>
-          <div class="rule-item">
-            <div class="rule-icon">🧊</div>
-            <div>
-              <strong>3. Tảng băng bập bênh 360°</strong>
-              <p>Hải cẩu béo làm nghiêng hẳn tảng băng! Hứng hụt cá là cá giãy trượt thẳng xuống biển.</p>
-            </div>
-          </div>
-          <div class="rule-item">
-            <div class="rule-icon">🦅</div>
-            <div>
-              <strong>4. Coi chừng Chim hải âu</strong>
-              <p>Thấy báo động Hải âu sà ngang thì <strong>ôm chặt cá</strong> — tung lên là nó quắp mất!</p>
-            </div>
-          </div>
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0045.png" alt="" />
         </div>
 
-        <button id="playBtn" class="primary-btn">CHƠI NGAY (SPACE)</button>
+        <div class="modal-card parchment-card">
+          <div class="compact-guide">
+            <p><kbd>WASD</kbd> di chuyển • <kbd>SPACE</kbd> / <kbd>Click</kbd> ôm cá → <strong>tung</strong>, rảnh tay → <strong>tát</strong></p>
+            <p>🦅 Thấy hải âu → <strong>ôm chặt cá</strong> • 🧊 Đừng để nghiêng rơi xuống biển!</p>
+          </div>
+
+          <button id="playBtn" class="primary-btn">CHƠI NGAY (SPACE)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause / Menu Settings Overlay -->
+    <div id="pauseOverlay" class="overlay hidden">
+      <div class="modal-wrap pause-wrap">
+        <div class="modal-ribbon">
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0043.png" alt="" />
+          <div class="ribbon-mid ribbon-mid-compact">
+            <span class="ribbon-text">TẠM DỪNG</span>
+          </div>
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0045.png" alt="" />
+        </div>
+
+        <div class="modal-card parchment-card pause-card">
+          <div class="settings-list">
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>🎵</span>
+                <strong>Nhạc nền</strong>
+              </div>
+              <input id="musicVolSlider" class="pixel-slider" type="range" min="0" max="100" value="100" aria-label="Âm lượng nhạc nền" />
+              <button id="musicBtn" class="toggle-btn" title="Bật/Tắt nhạc nền (M)">BẬT</button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>🔊</span>
+                <strong>Âm thanh</strong>
+              </div>
+              <input id="sfxVolSlider" class="pixel-slider" type="range" min="0" max="100" value="100" aria-label="Âm lượng hiệu ứng" />
+              <button id="soundBtn" class="toggle-btn" title="Bật/Tắt hiệu ứng (N)">BẬT</button>
+            </div>
+          </div>
+
+          <div class="pause-actions">
+            <button id="resumeBtn" class="primary-btn">TIẾP TỤC</button>
+            <button id="restartBtn" class="secondary-btn">↻ CHƠI LẠI (R)</button>
+          </div>
+        </div>
       </div>
     </div>
 
     <!-- Game Over Overlay -->
     <div id="gameOverOverlay" class="overlay hidden">
-      <div class="modal-card gameover-card">
-        <div id="goBadge" class="badge danger">MẤT CÁ RỒI!</div>
-        <h2 id="goTitle">TÕM!!</h2>
-        <p id="goReason" class="tagline"></p>
-
-        <div class="summary-row">
-          <div class="summary-stat">
-            <span>Điểm</span>
-            <strong id="goScore">0</strong>
+      <div class="modal-wrap gameover-wrap">
+        <div class="modal-ribbon">
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0056.png" alt="" />
+          <div class="ribbon-mid ribbon-mid-danger">
+            <span id="goBadge" class="ribbon-text">MẤT CÁ RỒI!</span>
           </div>
-          <div class="summary-stat">
-            <span>Kỷ lục</span>
-            <strong id="goBest">0</strong>
-          </div>
-          <div class="summary-stat">
-            <span>Địch bị tát</span>
-            <strong id="goKOs">0</strong>
-          </div>
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0058.png" alt="" />
         </div>
 
-        <button id="retryBtn" class="primary-btn">CHƠI LẠI NGAY (SPACE / R)</button>
+        <div class="modal-card gameover-card">
+          <h2 id="goTitle">TÕM!!</h2>
+          <p id="goReason" class="tagline"></p>
+
+          <div class="summary-row">
+            <div class="summary-stat">
+              <span>ĐIỂM</span>
+              <strong id="goScore">0</strong>
+            </div>
+            <div class="summary-stat">
+              <span>KỶ LỤC</span>
+              <strong id="goBest">0</strong>
+            </div>
+            <div class="summary-stat">
+              <span>ĐỊCH BỊ TÁT</span>
+              <strong id="goKOs">0</strong>
+            </div>
+          </div>
+
+          <div id="newBestTag" class="new-best-tag hidden">★ KỶ LỤC MỚI!! ★</div>
+
+          <button id="retryBtn" class="primary-btn">CHƠI LẠI NGAY (SPACE / R)</button>
+        </div>
       </div>
     </div>
   </div>

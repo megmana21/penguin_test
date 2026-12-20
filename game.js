@@ -42,17 +42,18 @@ const CONFIG = {
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 const panicVignette = document.getElementById('panicVignette');
+const scoreDisplay = document.getElementById('scoreDisplay');
 const scoreVal = document.getElementById('scoreVal');
-const bestVal = document.getElementById('bestVal');
 const comboPill = document.getElementById('comboPill');
 const comboVal = document.getElementById('comboVal');
-const actionBanner = document.getElementById('actionBanner');
-const actionIcon = document.getElementById('actionIcon');
-const actionTitle = document.getElementById('actionTitle');
-const actionSub = document.getElementById('actionSub');
-const tiltDot = document.getElementById('tiltDot');
 const warningBanner = document.getElementById('warningBanner');
+const menuBtn = document.getElementById('menuBtn');
+const pauseOverlay = document.getElementById('pauseOverlay');
+const resumeBtn = document.getElementById('resumeBtn');
+const musicBtn = document.getElementById('musicBtn');
 const soundBtn = document.getElementById('soundBtn');
+const musicVolSlider = document.getElementById('musicVolSlider');
+const sfxVolSlider = document.getElementById('sfxVolSlider');
 const restartBtn = document.getElementById('restartBtn');
 const startOverlay = document.getElementById('startOverlay');
 const gameOverOverlay = document.getElementById('gameOverOverlay');
@@ -64,14 +65,102 @@ const goReason = document.getElementById('goReason');
 const goScore = document.getElementById('goScore');
 const goBest = document.getElementById('goBest');
 const goKOs = document.getElementById('goKOs');
+const newBestTag = document.getElementById('newBestTag');
 
-// ============ PROCEDURAL SLAPSTICK WEB AUDIO SFX ============
+// ============ HYBRID AUDIO ENGINE (MP3 ASSETS + PROCEDURAL WEB AUDIO) ============
+const AUDIO_PATHS = {
+  // Music & Ambience
+  bgmMenu: 'Sound asset/spinning-seal.mp3',
+  bgmPlay: 'Sound asset/bouncing-seals.mp3',
+  ambSeagulls: 'Sound asset/seagulls.mp3',
+  // SFX
+  penguinSquawk: 'Sound asset/penguin-squawk.mp3',
+  penguinChatter: 'Sound asset/sondangsirait419-pinguin-220042.mp3',
+  waSeal: 'Sound asset/wa-seal.mp3',
+  sealBark: 'Sound asset/seal.mp3',
+  guraA: 'Sound asset/gawr-gura-a.mp3',
+  seagullScreech: 'Sound asset/seagull-screeching.mp3',
+  fishDeath: 'Sound asset/insaniquarium-fish-death-sound.mp3',
+  kevin: 'Sound asset/kevinnnn_6OuAMvh.mp3',
+  riso: 'Sound asset/riso.mp3',
+  scream: 'Sound asset/charlie-staple-scream.mp3',
+  whooo: 'Sound asset/penguinz0-whooooooo.mp3',
+};
+
 const SFX = (() => {
   let audioCtx = null;
+  let unlocked = false;
   let muted = false;
+  let musicMuted = false;
+  let sfxVolume = 1.0;
+  let musicVolume = 1.0;
+  try {
+    muted = localStorage.getItem('penguin_sfx_muted') === '1';
+    musicMuted = localStorage.getItem('penguin_bgm_muted') === '1';
+    const sv = localStorage.getItem('penguin_sfx_vol');
+    const mv = localStorage.getItem('penguin_bgm_vol');
+    if (sv !== null) sfxVolume = Math.max(0, Math.min(1, Number(sv)));
+    if (mv !== null) musicVolume = Math.max(0, Math.min(1, Number(mv)));
+  } catch (_) {}
+
+  const BGM_BASE_VOL = {
+    bgmMenu: 0.24,
+    bgmPlay: 0.22,
+  };
+  const AMB_BASE_VOL = 0.065;
+  let paused = false;
+
   let lastSkidTime = 0;
   let lastCreakTime = 0;
+  const clipCooldowns = new Map();
+  const activeClips = new Set();
   const SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
+
+  // Persistent BGM & Ambient players (HTMLAudioElement works on both http:// and file://)
+  const bgmTracks = {};
+  let currentBgmKey = null;
+  let resumeMenuTimer = null;
+  let ambAudio = null;
+
+  function makeAudio(src, loop = false, volume = 0.5) {
+    const a = new Audio(src);
+    a.loop = loop;
+    a.preload = 'auto';
+    a.volume = volume;
+    return a;
+  }
+
+  function initBgmObjects() {
+    if (bgmTracks.bgmMenu) return;
+    bgmTracks.bgmMenu = makeAudio(AUDIO_PATHS.bgmMenu, true, BGM_BASE_VOL.bgmMenu * musicVolume);
+    bgmTracks.bgmPlay = makeAudio(AUDIO_PATHS.bgmPlay, true, BGM_BASE_VOL.bgmPlay * musicVolume);
+    ambAudio = makeAudio(AUDIO_PATHS.ambSeagulls, true, AMB_BASE_VOL * musicVolume);
+  }
+
+  function applyBgmVolumes() {
+    if (!bgmTracks.bgmMenu) return;
+    bgmTracks.bgmMenu.volume = BGM_BASE_VOL.bgmMenu * musicVolume;
+    bgmTracks.bgmPlay.volume = BGM_BASE_VOL.bgmPlay * musicVolume;
+    if (ambAudio) ambAudio.volume = AMB_BASE_VOL * musicVolume;
+  }
+
+  function syncMuteButtons() {
+    if (soundBtn) {
+      soundBtn.textContent = muted ? 'TẮT' : 'BẬT';
+      soundBtn.classList.toggle('muted', muted);
+    }
+    if (musicBtn) {
+      musicBtn.textContent = musicMuted ? 'TẮT' : 'BẬT';
+      musicBtn.classList.toggle('muted', musicMuted);
+    }
+    if (musicVolSlider) {
+      musicVolSlider.value = String(Math.round(musicVolume * 100));
+    }
+    if (sfxVolSlider) {
+      sfxVolSlider.value = String(Math.round(sfxVolume * 100));
+    }
+  }
+  syncMuteButtons();
 
   function ensure() {
     if (muted) return null;
@@ -85,6 +174,123 @@ const SFX = (() => {
     return audioCtx;
   }
 
+  function stopAllClips() {
+    for (const entry of activeClips) {
+      clearTimeout(entry.stopTimer);
+      clearInterval(entry.fadeTimer);
+      try { entry.audio.pause(); } catch (_) {}
+    }
+    activeClips.clear();
+  }
+
+  // Play an MP3 asset slice with pitch jitter, cooldown, and clean fade-out
+  function playClip(key, opts = {}) {
+    if (muted) return null;
+    const src = AUDIO_PATHS[key];
+    if (!src) return null;
+
+    const {
+      volume = 0.45,
+      rate = 1.0,
+      startTime = 0,
+      maxDur = 0,
+      cooldown = 0,
+      fadeOut = 0.14,
+    } = opts;
+
+    if (cooldown > 0) {
+      const now = performance.now();
+      const prev = clipCooldowns.get(key) || 0;
+      if (now - prev < cooldown) return null;
+      clipCooldowns.set(key, now);
+    }
+
+    const a = new Audio(src);
+    a.volume = Math.max(0, Math.min(1, volume * sfxVolume));
+    a.preservesPitch = false;
+    a.playbackRate = Math.max(0.5, Math.min(2.0, rate));
+
+    const entry = { audio: a, stopTimer: null, fadeTimer: null };
+    activeClips.add(entry);
+
+    const cleanup = () => {
+      clearTimeout(entry.stopTimer);
+      clearInterval(entry.fadeTimer);
+      activeClips.delete(entry);
+    };
+
+    a.addEventListener('ended', cleanup, { once: true });
+    a.addEventListener('error', cleanup, { once: true });
+
+    const beginPlayback = () => {
+      if (startTime > 0) {
+        try { a.currentTime = startTime; } catch (_) {}
+      }
+      a.play().catch(cleanup);
+      if (maxDur > 0) {
+        const fadeStartMs = Math.max(50, (maxDur - fadeOut) * 1000);
+        entry.stopTimer = setTimeout(() => {
+          const steps = 6;
+          const stepMs = Math.max(15, (fadeOut * 1000) / steps);
+          const initVol = a.volume;
+          let count = 0;
+          entry.fadeTimer = setInterval(() => {
+            count++;
+            a.volume = Math.max(0, initVol * (1 - count / steps));
+            if (count >= steps) {
+              try { a.pause(); } catch (_) {}
+              cleanup();
+            }
+          }, stepMs);
+        }, fadeStartMs);
+      }
+    };
+
+    if (startTime > 0 && a.readyState < 1) {
+      a.addEventListener('loadedmetadata', beginPlayback, { once: true });
+      a.load();
+    } else {
+      beginPlayback();
+    }
+    return entry;
+  }
+
+  function applyBgmPlayback() {
+    initBgmObjects();
+    applyBgmVolumes();
+    if (!unlocked) return;
+
+    for (const [k, a] of Object.entries(bgmTracks)) {
+      if (!paused && !musicMuted && k === currentBgmKey) {
+        a.play().catch(() => {});
+      } else {
+        a.pause();
+      }
+    }
+
+    if (ambAudio) {
+      if (!paused && !musicMuted && currentBgmKey === 'bgmMenu') {
+        ambAudio.play().catch(() => {});
+      } else {
+        ambAudio.pause();
+      }
+    }
+  }
+
+  function setBgm(trackKey, resetPos = false) {
+    initBgmObjects();
+    clearTimeout(resumeMenuTimer);
+    if (trackKey === currentBgmKey && !resetPos) {
+      applyBgmPlayback();
+      return;
+    }
+    currentBgmKey = trackKey;
+    if (resetPos && trackKey && bgmTracks[trackKey]) {
+      try { bgmTracks[trackKey].currentTime = 0; } catch (_) {}
+    }
+    applyBgmPlayback();
+  }
+
   function tone(freqStart, freqEnd, dur, type = 'sine', gain = 0.16, delay = 0) {
     const c = ensure();
     if (!c) return;
@@ -94,7 +300,7 @@ const SFX = (() => {
     osc.type = type;
     osc.frequency.setValueAtTime(freqStart, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), now + dur);
-    g.gain.setValueAtTime(gain, now);
+    g.gain.setValueAtTime(Math.max(0.0001, gain * sfxVolume), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(g);
     g.connect(c.destination);
@@ -116,7 +322,7 @@ const SFX = (() => {
     flt.type = 'bandpass';
     flt.frequency.value = filterFreq;
     const g = c.createGain();
-    g.gain.setValueAtTime(gain, now);
+    g.gain.setValueAtTime(Math.max(0.0001, gain * sfxVolume), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(flt);
     flt.connect(g);
@@ -125,23 +331,105 @@ const SFX = (() => {
   }
 
   return {
+    unlock(startBgm = true) {
+      if (unlocked) return;
+      unlocked = true;
+      ensure();
+      initBgmObjects();
+      if (!currentBgmKey) {
+        currentBgmKey = 'bgmMenu';
+      }
+      if (startBgm) applyBgmPlayback();
+    },
     toggleMute() {
       muted = !muted;
-      soundBtn.textContent = muted ? '🔇' : '🔊';
+      try { localStorage.setItem('penguin_sfx_muted', muted ? '1' : '0'); } catch (_) {}
+      if (muted) stopAllClips();
+      syncMuteButtons();
+    },
+    toggleMusic() {
+      musicMuted = !musicMuted;
+      try { localStorage.setItem('penguin_bgm_muted', musicMuted ? '1' : '0'); } catch (_) {}
+      syncMuteButtons();
+      applyBgmPlayback();
+    },
+    setSfxVolume(v) {
+      sfxVolume = Math.max(0, Math.min(1, v));
+      muted = sfxVolume <= 0.001;
+      try {
+        localStorage.setItem('penguin_sfx_vol', String(sfxVolume));
+        localStorage.setItem('penguin_sfx_muted', muted ? '1' : '0');
+      } catch (_) {}
+      if (muted) stopAllClips();
+      syncMuteButtons();
+    },
+    setMusicVolume(v) {
+      musicVolume = Math.max(0, Math.min(1, v));
+      musicMuted = musicVolume <= 0.001;
+      try {
+        localStorage.setItem('penguin_bgm_vol', String(musicVolume));
+        localStorage.setItem('penguin_bgm_muted', musicMuted ? '1' : '0');
+      } catch (_) {}
+      syncMuteButtons();
+      applyBgmPlayback();
+    },
+    setPaused(isPaused) {
+      paused = isPaused;
+      if (paused) stopAllClips();
+      applyBgmPlayback();
+    },
+    playMenuMusic() {
+      setBgm('bgmMenu', false);
+    },
+    playGameMusic() {
+      setBgm('bgmPlay', false);
+    },
+    pauseMusicForGameOver() {
+      clearTimeout(resumeMenuTimer);
+      setBgm(null, false);
+      resumeMenuTimer = setTimeout(() => {
+        if (state === 'gameover') setBgm('bgmMenu', false);
+      }, 2400);
+    },
+    stopTransient() {
+      stopAllClips();
     },
     toss(combo = 0) {
       const base = 320 + Math.min(combo, 6) * 45;
       tone(base, base * 2.25, 0.16, 'triangle', 0.16);
+      noise(0.06, 0.09, 1300);
     },
-    catchFish(combo = 0) {
+    catchFish(combo = 0, clutch = false) {
       const note = SCALE[Math.min(combo, SCALE.length - 1)];
-      tone(note, note * 1.18, 0.11, 'sine', 0.16);
-      tone(note * 1.25, note * 1.5, 0.14, 'triangle', 0.13, 0.055);
+      tone(note, note * 1.18, 0.11, 'sine', 0.17);
+      tone(note * 1.25, note * 1.5, 0.15, 'triangle', 0.14, 0.055);
+      // Crisp celebratory "yoink / catch" sound effect!
+      if (clutch || combo >= 2) {
+        playClip('whooo', {
+          volume: 0.34,
+          rate: 1.05,
+          maxDur: 1.05,
+          cooldown: 1600,
+          fadeOut: 0.22,
+        });
+      } else {
+        playClip('guraA', {
+          volume: 0.36,
+          rate: 0.98 + Math.min(combo, 4) * 0.06 + Math.random() * 0.06,
+          maxDur: 0.5,
+          cooldown: 220,
+          fadeOut: 0.1,
+        });
+      }
     },
     goldenWave() {
-      tone(523.25, 659.25, 0.16, 'triangle', 0.15, 0);
-      tone(659.25, 783.99, 0.16, 'triangle', 0.15, 0.06);
-      tone(783.99, 1046.5, 0.24, 'sine', 0.18, 0.12);
+      tone(523.25, 659.25, 0.16, 'triangle', 0.14, 0);
+      tone(659.25, 783.99, 0.16, 'triangle', 0.14, 0.06);
+      tone(783.99, 1046.5, 0.24, 'sine', 0.16, 0.12);
+      playClip('whooo', { volume: 0.4, maxDur: 2.35, cooldown: 4500, fadeOut: 0.3 });
+    },
+    newBest() {
+      playClip('whooo', { volume: 0.42, maxDur: 3.1, cooldown: 3000, fadeOut: 0.35 });
     },
     slap() {
       noise(0.11, 0.24, 1550);
@@ -149,13 +437,49 @@ const SFX = (() => {
     },
     quack(pitchMul = 1) {
       const f = (460 + Math.random() * 220) * pitchMul;
-      tone(f, f * 0.68, 0.09, 'sawtooth', 0.09, 0.02);
-      tone(f * 0.85, f * 1.25, 0.08, 'triangle', 0.08, 0.08);
+      tone(f, f * 0.68, 0.07, 'sawtooth', 0.05, 0.02);
+      // Real funny penguin squawk (occasional chatter variant!)
+      if (Math.random() < 0.25) {
+        playClip('penguinChatter', {
+          volume: 0.38,
+          rate: 0.94 + Math.random() * 0.2,
+          maxDur: 0.78,
+          cooldown: 260,
+        });
+      } else {
+        playClip('penguinSquawk', {
+          volume: 0.52,
+          rate: (0.9 + Math.random() * 0.25) * pitchMul,
+          cooldown: 80,
+        });
+      }
+    },
+    stealLaugh() {
+      if (Math.random() < 0.55) {
+        playClip('riso', { volume: 0.44, startTime: 0.15, maxDur: 1.7, cooldown: 900 });
+      } else {
+        playClip('penguinChatter', { volume: 0.48, maxDur: 1.4, cooldown: 900 });
+      }
     },
     boing() {
-      tone(110, 290, 0.12, 'sine', 0.22);
-      tone(290, 140, 0.16, 'sine', 0.16, 0.09);
-      noise(0.08, 0.14, 480);
+      tone(110, 290, 0.12, 'sine', 0.18);
+      tone(290, 140, 0.16, 'sine', 0.14, 0.09);
+      noise(0.08, 0.12, 480);
+      playClip('waSeal', {
+        volume: 0.5,
+        rate: 0.94 + Math.random() * 0.18,
+        maxDur: 0.95,
+        cooldown: 200,
+      });
+    },
+    sealArrive() {
+      playClip('sealBark', {
+        volume: 0.36,
+        rate: 0.92 + Math.random() * 0.14,
+        maxDur: 1.15,
+        cooldown: 800,
+        fadeOut: 0.22,
+      });
     },
     whiff() { noise(0.07, 0.08, 720); },
     heavyThud() {
@@ -184,13 +508,26 @@ const SFX = (() => {
     },
     flop() { tone(250, 160, 0.07, 'sine', 0.09); },
     screech() {
-      tone(1280, 910, 0.17, 'sawtooth', 0.09);
-      tone(1390, 860, 0.22, 'sawtooth', 0.08, 0.15);
+      tone(1280, 910, 0.14, 'sawtooth', 0.045);
+      playClip('seagullScreech', {
+        volume: 0.36,
+        rate: 0.96 + Math.random() * 0.1,
+        maxDur: 2.05,
+        cooldown: 1200,
+        fadeOut: 0.35,
+      });
     },
     bump() { tone(195, 78, 0.18, 'sawtooth', 0.15); },
-    lose() {
-      tone(380, 120, 0.42, 'sawtooth', 0.17);
-      noise(0.38, 0.22, 480, 0.06);
+    lose(kind = 'fish') {
+      tone(380, 120, 0.36, 'sawtooth', 0.12);
+      noise(0.32, 0.16, 480, 0.05);
+      if (kind === 'fall') {
+        playClip('scream', { volume: 0.45, maxDur: 1.65, fadeOut: 0.25 });
+      } else if (kind === 'stolen' && Math.random() < 0.45) {
+        playClip('kevin', { volume: 0.48, maxDur: 2.0 });
+      } else {
+        playClip('fishDeath', { volume: 0.56, maxDur: 2.0 });
+      }
     },
   };
 })();
@@ -306,10 +643,13 @@ function iceToWorld(lx, ly, lz, rx, rz) {
 }
 
 // ============ GAME STATE ============
-let state = 'start'; // 'start' | 'playing' | 'dying' | 'gameover'
+let state = 'start'; // 'start' | 'playing' | 'paused' | 'dying' | 'gameover'
+let pausedFromState = 'playing';
 let time = 0;
 let score = 0;
 let best = 0;
+let runStartBest = 0;
+let newBestAchieved = false;
 try { best = Number(localStorage.getItem('penguin_fish_best') || 0); } catch (_) {}
 let totalKOs = 0;
 let juggleKOs = 0;
@@ -390,11 +730,11 @@ const keys = {};
 let mousePos = { x: W * 0.5, y: H * 0.5 };
 let currentCam = makeCamera([0, 11.4, 13.8], [0, -0.45, 0.35], 44);
 
-bestVal.textContent = String(best);
-
 function resetGame(autoPlay = true) {
   state = autoPlay ? 'playing' : 'start';
   score = 0;
+  runStartBest = best;
+  newBestAchieved = false;
   totalKOs = 0;
   juggleKOs = 0;
   juggleCombo = 0;
@@ -451,21 +791,39 @@ function resetGame(autoPlay = true) {
   popups = [];
 
   scoreVal.textContent = '0';
+  scoreVal.classList.remove('new-best', 'pop');
+  if (scoreDisplay) scoreDisplay.classList.toggle('hidden', !autoPlay);
   comboPill.classList.add('hidden');
   warningBanner.classList.add('hidden');
   panicVignette.style.opacity = '0';
   panicVignette.classList.remove('golden');
   startOverlay.classList.toggle('hidden', autoPlay);
+  if (pauseOverlay) pauseOverlay.classList.add('hidden');
   gameOverOverlay.classList.add('hidden');
+  if (newBestTag) newBestTag.classList.add('hidden');
+  SFX.setPaused(false);
+  SFX.stopTransient();
+  if (autoPlay) {
+    SFX.unlock(false);
+    SFX.playGameMusic();
+  } else {
+    SFX.playMenuMusic();
+  }
   updateActionBanner();
 }
 
 function addScore(pts) {
   score += pts;
   scoreVal.textContent = String(score);
+  scoreVal.classList.remove('pop');
+  void scoreVal.offsetWidth;
+  scoreVal.classList.add('pop');
   if (score > best) {
     best = score;
-    bestVal.textContent = String(best);
+    if (best > runStartBest) {
+      newBestAchieved = true;
+      scoreVal.classList.add('new-best');
+    }
     try { localStorage.setItem('penguin_fish_best', String(best)); } catch (_) {}
   }
   // Break off a visible drifting ice chunk every 6 points!
@@ -594,10 +952,11 @@ function triggerGoldenShockwave(lx, lz) {
 }
 
 // Dramatic 0.75s slow-mo zoom on the disaster before showing the Game Over card!
-function triggerGameOver(badgeText, titleText, reasonText, focusX = 0, focusZ = 0) {
+function triggerGameOver(badgeText, titleText, reasonText, focusX = 0, focusZ = 0, loseKind = 'fish') {
   if (state === 'dying' || state === 'gameover') return;
   state = 'dying';
-  SFX.lose();
+  SFX.pauseMusicForGameOver();
+  SFX.lose(loseKind);
   shake = 15;
   warningBanner.classList.add('hidden');
   pendingGameOver = {
@@ -621,25 +980,49 @@ function finalizeGameOver() {
   goScore.textContent = String(score);
   goBest.textContent = String(best);
   goKOs.textContent = String(totalKOs);
+  if (newBestTag) {
+    newBestTag.classList.toggle('hidden', !newBestAchieved);
+  }
+  if (newBestAchieved) {
+    setTimeout(() => {
+      if (state === 'gameover') SFX.newBest();
+    }, 900);
+  }
   gameOverOverlay.classList.remove('hidden');
 }
 
-function updateActionBanner() {
-  if (fish.state === 'held') {
-    actionBanner.className = 'action-banner holding';
-    actionIcon.textContent = fish.golden ? '✨' : '🐟';
-    actionTitle.textContent = fish.golden ? 'CÁ VÀNG — TUNG LÊN ĐỂ PHÁT SÓNG!' : 'ĐANG ÔM CÁ — KHÔNG ĐÁNH ĐƯỢC!';
-    actionSub.textContent = 'Bấm SPACE hoặc CLICK để TUNG CÁ lên trời';
-  } else if (fish.state === 'airborne') {
-    actionBanner.className = 'action-banner free';
-    actionIcon.textContent = '💥';
-    actionTitle.textContent = 'RẢNH TAY — TÁT NGAY & NHỚ HỨNG CÁ!';
-    actionSub.textContent = 'Bấm SPACE hoặc CLICK để VỖ CÁNH TÁT địch';
+function updateCursorState() {
+  if (!canvas) return;
+  canvas.classList.remove('cursor-aim', 'cursor-slap', 'cursor-fist');
+  if (player.slapTimer > 0) {
+    canvas.classList.add('cursor-fist');
+  } else if (fish.state === 'held') {
+    canvas.classList.add('cursor-aim');
   } else {
-    actionBanner.className = 'action-banner loose';
-    actionIcon.textContent = '🚨';
-    actionTitle.textContent = fish.state === 'stolen' ? 'CÁ BỊ CƯỚP! TÁT NGAY THẰNG TRỘM!' : 'CÁ ĐANG TRƯỢT! CHẠY LẠI CHỤP GẤP!';
-    actionSub.textContent = 'Chạy lại gần để vớt cá hoặc tát lũ cướp';
+    canvas.classList.add('cursor-slap');
+  }
+}
+
+function updateActionBanner() {
+  updateCursorState();
+}
+
+function togglePauseMenu(forceState = null) {
+  if (state === 'dying') return;
+  const shouldPause = forceState !== null ? forceState : state !== 'paused';
+  if (shouldPause) {
+    if (state === 'paused') return;
+    pausedFromState = state;
+    state = 'paused';
+    keys['w'] = keys['a'] = keys['s'] = keys['d'] = false;
+    keys['arrowup'] = keys['arrowdown'] = keys['arrowleft'] = keys['arrowright'] = false;
+    SFX.setPaused(true);
+    if (pauseOverlay) pauseOverlay.classList.remove('hidden');
+  } else {
+    if (state !== 'paused') return;
+    state = pausedFromState;
+    if (pauseOverlay) pauseOverlay.classList.add('hidden');
+    SFX.setPaused(false);
   }
 }
 
@@ -706,6 +1089,7 @@ function handleSmartAction(aimWorld = null) {
   player.slapCooldown = CONFIG.SLAP_COOLDOWN;
   player.slapAngle = player.facingAngle;
   player.squash = 0.34; // snappy lunge squash!
+  updateCursorState();
 
   // Volley bonus: slap fish right before it hits ice to keep juggling!
   if (fish.state === 'airborne' && fish.vy < 0 && fish.y < 1.75) {
@@ -821,12 +1205,24 @@ function handleSmartAction(aimWorld = null) {
 // ============ INPUT EVENTS ============
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  const startingFromKey = (e.key === ' ' && (state === 'start' || state === 'gameover')) || (k === 'r' && state !== 'start');
+  SFX.unlock(!startingFromKey);
   keys[k] = true;
-  if (e.key === ' ') {
+  if ((e.key === 'Escape' || k === 'p') && !e.repeat) {
     e.preventDefault();
-    if (!e.repeat) handleSmartAction(null);
+    togglePauseMenu();
+  } else if (e.key === ' ') {
+    e.preventDefault();
+    if (!e.repeat) {
+      if (state === 'paused') togglePauseMenu(false);
+      else handleSmartAction(null);
+    }
   } else if (k === 'r' && !e.repeat && state !== 'start') {
     resetGame(true);
+  } else if (k === 'm' && !e.repeat) {
+    SFX.toggleMusic();
+  } else if (k === 'n' && !e.repeat) {
+    SFX.toggleMute();
   }
 });
 
@@ -841,7 +1237,8 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  SFX.unlock();
+  if (e.button !== 0 || state === 'paused') return;
   const rect = canvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
@@ -849,10 +1246,25 @@ canvas.addEventListener('pointerdown', (e) => {
   handleSmartAction(worldPt);
 });
 
-soundBtn.addEventListener('click', () => SFX.toggleMute());
-restartBtn.addEventListener('click', () => resetGame(true));
-playBtn.addEventListener('click', () => resetGame(true));
-retryBtn.addEventListener('click', () => resetGame(true));
+if (menuBtn) menuBtn.addEventListener('click', () => { SFX.unlock(); togglePauseMenu(); });
+if (resumeBtn) resumeBtn.addEventListener('click', () => { SFX.unlock(); togglePauseMenu(false); });
+if (musicBtn) musicBtn.addEventListener('click', () => { SFX.unlock(); SFX.toggleMusic(); });
+soundBtn.addEventListener('click', () => { SFX.unlock(); SFX.toggleMute(); });
+if (musicVolSlider) {
+  musicVolSlider.addEventListener('input', (e) => {
+    SFX.unlock();
+    SFX.setMusicVolume(Number(e.target.value) / 100);
+  });
+}
+if (sfxVolSlider) {
+  sfxVolSlider.addEventListener('input', (e) => {
+    SFX.unlock();
+    SFX.setSfxVolume(Number(e.target.value) / 100);
+  });
+}
+restartBtn.addEventListener('click', () => { SFX.unlock(false); resetGame(true); });
+playBtn.addEventListener('click', () => { SFX.unlock(false); resetGame(true); });
+retryBtn.addEventListener('click', () => { SFX.unlock(false); resetGame(true); });
 
 // ============ ENEMY SPAWNING (360°) ============
 function spawnEnemy() {
@@ -915,6 +1327,8 @@ function spawnSeagull() {
 
 // ============ UPDATE LOOP ============
 function update(rawDt) {
+  if (state === 'paused') return;
+
   // Snowflakes always move in real time
   for (const s of snow) {
     s.x += s.vx * rawDt;
@@ -989,13 +1403,10 @@ function update(rawDt) {
   const tiltMag = Math.hypot(tiltX, tiltZ);
   if (tiltMag > 0.24) SFX.creak();
 
-  const dotX = Math.max(-12, Math.min(12, (-tiltZ / CONFIG.TILT_MAX) * 13));
-  const dotY = Math.max(-12, Math.min(12, (tiltX / CONFIG.TILT_MAX) * 13));
-  tiltDot.style.transform = `translate(${dotX}px, ${dotY}px)`;
-  tiltDot.style.background = tiltMag > 0.2 ? '#f87171' : '#38bdf8';
-
   // 2. Player Movement, Skid Marks & Edge Panic
+  const wasSlapping = player.slapTimer > 0;
   if (player.slapTimer > 0) player.slapTimer -= dt;
+  if (wasSlapping && player.slapTimer <= 0) updateCursorState();
   if (player.slapCooldown > 0) player.slapCooldown -= dt;
   if (player.stunTimer > 0) player.stunTimer -= dt;
   if (player.pickupCooldown > 0) player.pickupCooldown -= dt;
@@ -1100,7 +1511,7 @@ function update(rawDt) {
         'RƠI XUỐNG BIỂN!',
         'TÕM!!',
         'Bạn trượt chân khỏi tảng băng vào đúng tầm ngắm của Cá voi sát thủ!',
-        player.x, player.z
+        player.x, player.z, 'fall'
       );
     }
   } else {
@@ -1224,9 +1635,9 @@ function update(rawDt) {
           addScore(2);
           addStarburst(fish.x, 0.8, fish.z, '#4ade80', 1.3);
           addPopup(player.x, 2.2, player.z, 'VỚT PHÚT CHÓT +2!', '#4ade80', true);
-          SFX.catchFish(4);
+          SFX.catchFish(4, true);
         } else {
-          SFX.catchFish(0);
+          SFX.catchFish(0, false);
           addPopup(player.x, 1.7, player.z, 'VỚT LẠI ĐƯỢC RỒI!', '#4ade80');
         }
         updateActionBanner();
@@ -1303,7 +1714,7 @@ function update(rawDt) {
             'HẢI ÂU QUẮP MẤT CÁ!',
             'BỊ CƯỚP TRÊN KHÔNG!',
             'Thấy báo động Chim hải âu thì nhớ ôm chặt cá, đừng tung lên trời nhé!',
-            seagull.x, seagull.z
+            seagull.x, seagull.z, 'stolen'
           );
         }
       }
@@ -1359,6 +1770,7 @@ function update(rawDt) {
           e.wobbleAmp = 0.38;
           shake = Math.max(shake, 8);
           SFX.heavyThud();
+          SFX.sealArrive();
           SFX.creak();
           addSnowSpray(e.x, e.z, 0, 0, 10);
           addPopup(e.x, 1.7, e.z, 'RẦM! HẢI CẨU!', '#fbbf24', true);
@@ -1487,7 +1899,7 @@ function update(rawDt) {
         fish.state = 'stolen';
         fish.thief = e;
         SFX.bump();
-        SFX.quack(1.3);
+        SFX.stealLaugh();
         addPopup(e.x, 1.9, e.z, 'HEHE! CÁ CỦA TAO!', '#ef4444', true);
         updateActionBanner();
       }
@@ -1543,7 +1955,7 @@ function update(rawDt) {
           'CÁ BỊ CƯỚP MẤT!',
           'MẤT TRẮNG!!',
           'Thằng cánh cụt báo thủ đã cười đểu tha con cá nhảy xuống biển tẩu thoát rồi!',
-          e.x, e.z
+          e.x, e.z, 'stolen'
         );
       } else {
         e.state = 'knocked';
