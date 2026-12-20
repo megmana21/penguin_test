@@ -47,7 +47,6 @@ const scoreVal = document.getElementById('scoreVal');
 const comboPill = document.getElementById('comboPill');
 const comboVal = document.getElementById('comboVal');
 const warningBanner = document.getElementById('warningBanner');
-const langBtn = document.getElementById('langBtn');
 const menuBtn = document.getElementById('menuBtn');
 const pauseOverlay = document.getElementById('pauseOverlay');
 const resumeBtn = document.getElementById('resumeBtn');
@@ -55,6 +54,16 @@ const musicBtn = document.getElementById('musicBtn');
 const soundBtn = document.getElementById('soundBtn');
 const musicVolSlider = document.getElementById('musicVolSlider');
 const sfxVolSlider = document.getElementById('sfxVolSlider');
+const tiltSensSlider = document.getElementById('tiltSensSlider');
+const tiltModeBtn = document.getElementById('tiltModeBtn');
+const recalibrateBtn = document.getElementById('recalibrateBtn');
+const rotLockBtn = document.getElementById('rotLockBtn');
+const rotLockIcon = document.getElementById('rotLockIcon');
+const rotLockText = document.getElementById('rotLockText');
+const rotLockPauseBtn = document.getElementById('rotLockPauseBtn');
+const tiltStatus = document.getElementById('tiltStatus');
+const mobileHintText = document.getElementById('mobileHintText');
+const appEl = document.getElementById('app');
 const restartBtn = document.getElementById('restartBtn');
 const startOverlay = document.getElementById('startOverlay');
 const gameOverOverlay = document.getElementById('gameOverOverlay');
@@ -147,11 +156,11 @@ const SFX = (() => {
 
   function syncMuteButtons() {
     if (soundBtn) {
-      soundBtn.textContent = I18N.t(muted ? 'settings.off' : 'settings.on');
+      soundBtn.textContent = muted ? 'TẮT' : 'BẬT';
       soundBtn.classList.toggle('muted', muted);
     }
     if (musicBtn) {
-      musicBtn.textContent = I18N.t(musicMuted ? 'settings.off' : 'settings.on');
+      musicBtn.textContent = musicMuted ? 'TẮT' : 'BẬT';
       musicBtn.classList.toggle('muted', musicMuted);
     }
     if (musicVolSlider) {
@@ -395,7 +404,6 @@ const SFX = (() => {
     stopTransient() {
       stopAllClips();
     },
-    syncMuteButtons,
     toss(combo = 0) {
       const base = 320 + Math.min(combo, 6) * 45;
       tone(base, base * 2.25, 0.16, 'triangle', 0.16);
@@ -541,8 +549,8 @@ let dpr = 1;
 
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  W = window.innerWidth;
-  H = window.innerHeight;
+  W = (appEl && appEl.clientWidth) ? appEl.clientWidth : window.innerWidth;
+  H = (appEl && appEl.clientHeight) ? appEl.clientHeight : window.innerHeight;
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -718,7 +726,7 @@ let shockwaves = [];
 let iceChunks = [];
 let popups = [];
 
-let lastGameOverKey = null;
+const ORCA_QUOTES = ['10/10!', 'NGON!', 'TÕM ĐẸP!', 'QUÁ ĐÃ!', 'THÊM CON NỮA!'];
 
 let snow = Array.from({ length: 44 }, () => ({
   x: Math.random() * 1400,
@@ -926,7 +934,7 @@ function triggerGoldenShockwave(lx, lz) {
   SFX.goldenWave();
   shake = Math.max(shake, 10);
   camZoom = Math.min(1.12, camZoom + 0.055);
-  addPopup(lx, 2.4, lz, I18N.t('pop.goldenWave'), '#fde047', true);
+  addPopup(lx, 2.4, lz, 'SÓNG CÁ VÀNG!!', '#fde047', true);
 
   for (const e of enemies) {
     if (e.state !== 'active') continue;
@@ -953,25 +961,19 @@ function triggerGoldenShockwave(lx, lz) {
   }
 }
 
-function renderGameOverText(reasonKey) {
-  if (!reasonKey) return;
-  goBadge.textContent = I18N.t(`go.${reasonKey}.badge`);
-  goTitle.textContent = I18N.t(`go.${reasonKey}.title`);
-  goReason.textContent = I18N.t(`go.${reasonKey}.reason`);
-}
-
 // Dramatic 0.75s slow-mo zoom on the disaster before showing the Game Over card!
-function triggerGameOver(reasonKey, focusX = 0, focusZ = 0, loseKind = 'fish') {
+function triggerGameOver(badgeText, titleText, reasonText, focusX = 0, focusZ = 0, loseKind = 'fish') {
   if (state === 'dying' || state === 'gameover') return;
   state = 'dying';
-  lastGameOverKey = reasonKey;
   SFX.pauseMusicForGameOver();
   SFX.lose(loseKind);
   shake = 15;
   warningBanner.classList.add('hidden');
   pendingGameOver = {
     timer: 0.75,
-    reasonKey,
+    badgeText,
+    titleText,
+    reasonText,
     focusX,
     focusZ,
   };
@@ -982,7 +984,9 @@ function finalizeGameOver() {
   const p = pendingGameOver;
   pendingGameOver = null;
   state = 'gameover';
-  renderGameOverText(p.reasonKey);
+  goBadge.textContent = p.badgeText;
+  goTitle.textContent = p.titleText;
+  goReason.textContent = p.reasonText;
   goScore.textContent = String(score);
   goBest.textContent = String(best);
   goKOs.textContent = String(totalKOs);
@@ -1023,17 +1027,19 @@ function togglePauseMenu(forceState = null) {
     keys['w'] = keys['a'] = keys['s'] = keys['d'] = false;
     keys['arrowup'] = keys['arrowdown'] = keys['arrowleft'] = keys['arrowright'] = false;
     SFX.setPaused(true);
+    if (window.DefenseMode && gameMode === 'defense') window.DefenseMode.setPaused(true);
     if (pauseOverlay) pauseOverlay.classList.remove('hidden');
   } else {
     if (state !== 'paused') return;
     state = pausedFromState;
     if (pauseOverlay) pauseOverlay.classList.add('hidden');
+    if (window.DefenseMode && gameMode === 'defense') window.DefenseMode.setPaused(false);
     SFX.setPaused(false);
   }
 }
 
 // ============ CORE 1-BUTTON ACTION (KIỂU A) ============
-function handleSmartAction(aimWorld = null) {
+function handleSmartAction(aimWorld = null, isTouchAction = false) {
   if (state === 'start') {
     resetGame(true);
     return;
@@ -1070,7 +1076,7 @@ function handleSmartAction(aimWorld = null) {
     juggleKOs = 0;
 
     SFX.toss(juggleCombo);
-    addPopup(player.x, 1.85, player.z, I18N.t(fish.golden ? 'pop.goldenToss' : 'pop.toss'), fish.golden ? '#fde047' : '#38bdf8');
+    addPopup(player.x, 1.85, player.z, fish.golden ? 'TUNG CÁ VÀNG!' : 'TUNG CÁ!', fish.golden ? '#fde047' : '#38bdf8');
     updateActionBanner();
     return;
   }
@@ -1079,7 +1085,7 @@ function handleSmartAction(aimWorld = null) {
   if (player.slapCooldown > 0) return;
 
   if (!aimWorld) {
-    let bestD = CONFIG.SLAP_RANGE + 0.55;
+    let bestD = CONFIG.SLAP_RANGE + (isTouchAction ? 1.25 : 0.55);
     let bestEnemy = null;
     for (const e of enemies) {
       if (e.state !== 'active') continue;
@@ -1109,7 +1115,7 @@ function handleSmartAction(aimWorld = null) {
       addScore(2);
       SFX.toss(juggleCombo);
       addStarburst(fish.x, fish.y, fish.z, '#fde047', 1.0);
-      addPopup(fish.x, 2.2, fish.z, I18N.t('pop.volley', { n: juggleCombo }), '#fde047', true);
+      addPopup(fish.x, 2.2, fish.z, `TUNG NỐI x${juggleCombo}!`, '#fde047', true);
       comboVal.textContent = `x${juggleCombo}`;
       comboPill.classList.remove('hidden');
       camZoom = Math.min(1.1, camZoom + 0.035);
@@ -1148,11 +1154,12 @@ function handleSmartAction(aimWorld = null) {
         fish.vz = -e.z * 0.45;
         triggerSlowMo(0.28, 0.35);
         addStarburst(e.x, 1.2, e.z, '#4ade80', 1.45);
-        addPopup(e.x, 2.4, e.z, I18N.t('pop.clutchSave'), '#4ade80', true);
+        addPopup(e.x, 2.4, e.z, 'CỨU CÁ THẦN SẦU!', '#4ade80', true);
         updateActionBanner();
       } else {
         addStarburst(e.x, 0.9, e.z, '#fef08a', 1.05);
-        addPopup(e.x, 1.6, e.z, I18N.tRandom('pool.slap'), '#fb923c');
+        const words = ['BỐP!', 'QUẠC!', 'NOOT!', 'CHÁT!'];
+        addPopup(e.x, 1.6, e.z, words[Math.floor(Math.random() * words.length)], '#fb923c');
       }
 
       e.state = 'knocked';
@@ -1181,11 +1188,11 @@ function handleSmartAction(aimWorld = null) {
         e.rotSpeed = 6.5;
         e.knockedByPlayer = true;
         addStarburst(e.x, 1.1, e.z, '#facc15', 1.5);
-        addPopup(e.x, 2.0, e.z, I18N.t('pop.sealKO'), '#facc15', true);
+        addPopup(e.x, 2.0, e.z, 'BAY HẢI CẨU!', '#facc15', true);
         camZoom = Math.min(1.12, camZoom + 0.06);
       } else {
         addStarburst(e.x, 0.9, e.z, '#fde68a', 1.1);
-        addPopup(e.x, 1.7, e.z, I18N.t('pop.sealHit', { n: e.hp }), '#fde68a');
+        addPopup(e.x, 1.7, e.z, `BOING! (${e.hp} phát nữa)`, '#fde68a');
         camZoom = Math.min(1.08, camZoom + 0.03);
       }
       player.vx -= nx * 2.2;
@@ -1197,7 +1204,7 @@ function handleSmartAction(aimWorld = null) {
   }
 
   if (hitCount >= 2) {
-    addPopup(player.x, 2.5, player.z, I18N.t('pop.multiSlap', { n: hitCount }), '#fde047', true);
+    addPopup(player.x, 2.5, player.z, `TÁT ĐÔI x${hitCount}!!`, '#fde047', true);
   }
 
   if (!hitAny) {
@@ -1206,6 +1213,502 @@ function handleSmartAction(aimWorld = null) {
     SFX.whiff();
   }
 }
+
+// ============ MOBILE TILT, ROTATION LOCK & TOUCH-ANYWHERE CONTROLLER ============
+const MOBILE = (() => {
+  const isTouch =
+    ('ontouchstart' in window) ||
+    (navigator.maxTouchPoints > 0) ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+
+  if (isTouch) {
+    document.body.classList.add('is-touch');
+  }
+
+  const hasOrientation = typeof window.DeviceOrientationEvent !== 'undefined';
+  const hasMotion = typeof window.DeviceMotionEvent !== 'undefined';
+  const needsOrientPerm =
+    hasOrientation && typeof window.DeviceOrientationEvent.requestPermission === 'function';
+  const needsMotionPerm =
+    hasMotion && typeof window.DeviceMotionEvent.requestPermission === 'function';
+  const needsPermissionFn = needsOrientPerm || needsMotionPerm;
+
+  let mode = 'tilt'; // 'tilt' | 'drag' | 'off'
+  let userForcedMode = false;
+  let sens = 1.0; // 0.4 .. 2.0
+  let rotLocked = false;
+  let lockedOrientation = null; // 'portrait' | 'landscape'
+  let lockedAngle = 0;
+  try {
+    const savedMode = localStorage.getItem('penguin_tilt_mode');
+    if (savedMode === 'tilt' || savedMode === 'drag' || savedMode === 'off') mode = savedMode;
+    const savedSens = localStorage.getItem('penguin_tilt_sens');
+    if (savedSens !== null) sens = Math.max(0.4, Math.min(2.0, Number(savedSens) || 1.0));
+  } catch (_) {}
+
+  let listening = false;
+  let sensorSource = null; // 'orientation' | 'motion' | null
+  let sensorSeen = false;
+  let noSensorTimer = null;
+  let permissionState = (hasOrientation || hasMotion)
+    ? (needsPermissionFn ? 'prompt' : 'granted')
+    : 'unsupported';
+
+  let rawBeta = 0;
+  let rawGamma = 0;
+  let baseBeta = 0;
+  let baseGamma = 0;
+  let pendingRecalibrate = true;
+
+  let smoothX = 0;
+  let smoothZ = 0;
+  let lastStatusUpdate = 0;
+
+  // Fallback invisible drag state
+  let dragId = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragStartTime = 0;
+  let dragMoved = false;
+  let dragIX = 0;
+  let dragIZ = 0;
+
+  function getScreenAngle() {
+    if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+      return ((window.screen.orientation.angle % 360) + 360) % 360;
+    }
+    if (typeof window.orientation === 'number') {
+      return ((window.orientation % 360) + 360) % 360;
+    }
+    return 0;
+  }
+
+  function getCurrentOrientationKind() {
+    const rectW = window.innerWidth;
+    const rectH = window.innerHeight;
+    return rectW >= rectH ? 'landscape' : 'portrait';
+  }
+
+  function applySoftwareRotationLock() {
+    if (!appEl) return;
+    appEl.classList.remove('rot-locked-cw', 'rot-locked-ccw');
+    if (!rotLocked || !lockedOrientation) return;
+
+    const currentKind = getCurrentOrientationKind();
+    if (currentKind !== lockedOrientation) {
+      // Counter-rotate #app 90deg so the user's locked layout stays upright
+      const delta = ((getScreenAngle() - lockedAngle) % 360 + 360) % 360;
+      if (delta === 90) {
+        appEl.classList.add('rot-locked-ccw');
+      } else {
+        appEl.classList.add('rot-locked-cw');
+      }
+    }
+    resize();
+  }
+
+  function updateRotationUI() {
+    if (rotLockBtn) {
+      rotLockBtn.classList.toggle('locked', rotLocked);
+      rotLockBtn.setAttribute('aria-pressed', rotLocked ? 'true' : 'false');
+    }
+    if (rotLockIcon) rotLockIcon.textContent = rotLocked ? '🔒' : '🔓';
+    if (rotLockText) rotLockText.textContent = rotLocked ? 'KHÓA' : 'XOAY';
+    if (rotLockPauseBtn) {
+      rotLockPauseBtn.textContent = rotLocked
+        ? '🔒 ĐÃ KHÓA XOAY'
+        : '🔓 TỰ XOAY';
+    }
+  }
+
+  async function toggleRotationLock() {
+    rotLocked = !rotLocked;
+    if (rotLocked) {
+      lockedOrientation = getCurrentOrientationKind();
+      lockedAngle = getScreenAngle();
+      try {
+        if (window.screen && window.screen.orientation && window.screen.orientation.lock) {
+          await window.screen.orientation.lock(lockedOrientation);
+        }
+      } catch (_) {
+        // iOS Safari or non-fullscreen web blocks native lock -> software lock handles it!
+      }
+      applySoftwareRotationLock();
+    } else {
+      lockedOrientation = null;
+      try {
+        if (window.screen && window.screen.orientation && window.screen.orientation.unlock) {
+          window.screen.orientation.unlock();
+        }
+      } catch (_) {}
+      applySoftwareRotationLock();
+    }
+    updateRotationUI();
+  }
+
+  function updateUI() {
+    if (tiltSensSlider) tiltSensSlider.value = String(Math.round(sens * 100));
+    if (tiltModeBtn) {
+      if (mode === 'tilt') {
+        tiltModeBtn.textContent = 'NGHIÊNG';
+        tiltModeBtn.classList.remove('muted');
+      } else if (mode === 'drag') {
+        tiltModeBtn.textContent = 'CHẠM KÉO';
+        tiltModeBtn.classList.remove('muted');
+      } else {
+        tiltModeBtn.textContent = 'TẮT';
+        tiltModeBtn.classList.add('muted');
+      }
+    }
+    if (recalibrateBtn) {
+      recalibrateBtn.disabled = mode !== 'tilt' || permissionState === 'unsupported';
+    }
+    if (mobileHintText) {
+      if (mode === 'tilt' && sensorSeen) {
+        mobileHintText.textContent = '📱 Nghiêng máy di chuyển • Chạm màn hình tung / tát';
+      } else if (mode === 'tilt' && !sensorSeen) {
+        mobileHintText.textContent = '📱 Nghiêng máy (hoặc kéo chạm nếu chưa có cảm biến)';
+      } else if (mode === 'drag') {
+        mobileHintText.textContent = '👆 Kéo màn hình di chuyển • Chạm nhanh tung / tát';
+      } else {
+        mobileHintText.textContent = '👆 Chạm màn hình để tung cá / tát';
+      }
+    }
+    if (tiltStatus) {
+      if (mode === 'off') {
+        tiltStatus.textContent = 'Đã tắt cảm biến nghiêng';
+      } else if (mode === 'drag') {
+        tiltStatus.textContent = permissionState === 'denied'
+          ? 'Đã từ chối quyền cảm biến — đang dùng kéo chạm'
+          : permissionState === 'unsupported' || !sensorSeen
+            ? 'Không nhận được cảm biến nghiêng — đang dùng kéo chạm'
+            : 'Đang dùng chế độ kéo màn hình để di chuyển';
+      } else if (permissionState === 'prompt') {
+        tiltStatus.textContent = 'Nhấn CHƠI NGAY hoặc ĐẶT LẠI GÓC để bật cảm biến';
+      } else if (permissionState === 'denied') {
+        tiltStatus.textContent = 'Bị chặn quyền cảm biến — đang dùng kéo chạm';
+      } else if (permissionState === 'unsupported') {
+        tiltStatus.textContent = 'Thiết bị không có cảm biến nghiêng';
+      } else if (sensorSeen) {
+        tiltStatus.textContent =
+          `OK (${sensorSource === 'motion' ? 'gia tốc' : 'con quay'}) • β=${Math.round(rawBeta - baseBeta)}° γ=${Math.round(rawGamma - baseGamma)}°`;
+      } else {
+        tiltStatus.textContent = 'Đang dò cảm biến... (có thể kéo chạm để chơi ngay)';
+      }
+    }
+    updateRotationUI();
+  }
+
+  function handleTiltSample(beta, gamma, source) {
+    if (typeof beta !== 'number' || typeof gamma !== 'number' || Number.isNaN(beta) || Number.isNaN(gamma)) return;
+    if (source === 'motion' && sensorSource === 'orientation') return; // Prefer orientation when available
+    rawBeta = beta;
+    rawGamma = gamma;
+    sensorSource = source;
+    if (!sensorSeen) {
+      sensorSeen = true;
+      if (noSensorTimer) {
+        clearTimeout(noSensorTimer);
+        noSensorTimer = null;
+      }
+      if (!userForcedMode && mode === 'drag' && permissionState === 'granted') {
+        mode = 'tilt';
+      }
+      pendingRecalibrate = true;
+      updateUI();
+    }
+    if (pendingRecalibrate) {
+      baseBeta = rawBeta;
+      baseGamma = rawGamma;
+      pendingRecalibrate = false;
+    }
+    const now = performance.now();
+    if (state === 'paused' && now - lastStatusUpdate > 200) {
+      lastStatusUpdate = now;
+      updateUI();
+    }
+  }
+
+  function onOrientation(e) {
+    handleTiltSample(e.beta, e.gamma, 'orientation');
+  }
+
+  function onMotion(e) {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.x === null || g.y === null || g.z === null) return;
+    // Derive pitch (beta) and roll (gamma) in degrees from gravity vector
+    const gx = g.x;
+    const gy = g.y;
+    const gz = g.z;
+    const gamma = Math.atan2(-gx, Math.sqrt(gy * gy + gz * gz)) * (180 / Math.PI);
+    const beta = Math.atan2(-gy, -gz) * (180 / Math.PI);
+    handleTiltSample(beta, gamma, 'motion');
+  }
+
+  function startListening() {
+    if (listening) return;
+    listening = true;
+    if (hasOrientation) {
+      window.addEventListener('deviceorientation', onOrientation, true);
+      window.addEventListener('deviceorientationabsolute', onOrientation, true);
+    }
+    if (hasMotion) {
+      window.addEventListener('devicemotion', onMotion, true);
+    }
+    if (isTouch && !sensorSeen && !noSensorTimer) {
+      noSensorTimer = setTimeout(() => {
+        noSensorTimer = null;
+        if (!sensorSeen && !userForcedMode && mode === 'tilt') {
+          mode = 'drag';
+          updateUI();
+        }
+      }, 1800);
+    }
+  }
+
+  async function requestPermissionAndStart() {
+    if (!hasOrientation && !hasMotion) {
+      permissionState = 'unsupported';
+      if (isTouch && !userForcedMode) {
+        mode = 'drag';
+        saveSettings();
+      }
+      updateUI();
+      return false;
+    }
+
+    if (needsPermissionFn && permissionState !== 'granted') {
+      let granted = false;
+      try {
+        if (needsOrientPerm) {
+          const r1 = await window.DeviceOrientationEvent.requestPermission();
+          if (r1 === 'granted') granted = true;
+        }
+        if (needsMotionPerm) {
+          const r2 = await window.DeviceMotionEvent.requestPermission();
+          if (r2 === 'granted') granted = true;
+        }
+      } catch (_) {
+        granted = false;
+      }
+      if (granted) {
+        permissionState = 'granted';
+        startListening();
+        pendingRecalibrate = true;
+        updateUI();
+        return true;
+      }
+      permissionState = 'denied';
+      if (!userForcedMode) {
+        mode = 'drag';
+        saveSettings();
+      }
+      updateUI();
+      return false;
+    }
+
+    permissionState = 'granted';
+    startListening();
+    pendingRecalibrate = true;
+    updateUI();
+    return true;
+  }
+
+  function recalibrate() {
+    if (sensorSeen) {
+      baseBeta = rawBeta;
+      baseGamma = rawGamma;
+      pendingRecalibrate = false;
+    } else {
+      pendingRecalibrate = true;
+    }
+    smoothX = 0;
+    smoothZ = 0;
+    updateUI();
+    if (tiltStatus && sensorSeen) {
+      tiltStatus.textContent = 'Đã đặt lại góc cân bằng!';
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem('penguin_tilt_mode', mode);
+      localStorage.setItem('penguin_tilt_sens', String(sens));
+    } catch (_) {}
+  }
+
+  function setSensitivity(val) {
+    sens = Math.max(0.4, Math.min(2.0, val));
+    saveSettings();
+    updateUI();
+  }
+
+  function cycleMode() {
+    userForcedMode = true;
+    if (mode === 'tilt') {
+      mode = 'drag';
+    } else if (mode === 'drag') {
+      mode = 'off';
+    } else {
+      mode = 'tilt';
+      requestPermissionAndStart();
+    }
+    dragId = null;
+    dragIX = 0;
+    dragIZ = 0;
+    smoothX = 0;
+    smoothZ = 0;
+    saveSettings();
+    updateUI();
+  }
+
+  function getMoveVector(dt) {
+    // Allow drag-to-move whenever in drag mode OR while sensor hasn't fired yet
+    if (dragId !== null && (mode === 'drag' || (mode === 'tilt' && !sensorSeen))) {
+      return { ix: dragIX, iz: dragIZ };
+    }
+    if (mode !== 'tilt' || !sensorSeen) {
+      smoothX = 0;
+      smoothZ = 0;
+      return { ix: 0, iz: 0 };
+    }
+
+    let dBeta = rawBeta - baseBeta;
+    let dGamma = rawGamma - baseGamma;
+    // Wrap deltas into [-180, 180]
+    if (dBeta > 180) dBeta -= 360;
+    if (dBeta < -180) dBeta += 360;
+    if (dGamma > 180) dGamma -= 360;
+    if (dGamma < -180) dGamma += 360;
+
+    const angle = rotLocked ? lockedAngle : getScreenAngle();
+
+    let sx = 0;
+    let sz = 0;
+    if (angle === 90) {
+      sx = dBeta;
+      sz = -dGamma;
+    } else if (angle === 270) {
+      sx = -dBeta;
+      sz = dGamma;
+    } else if (angle === 180) {
+      sx = -dGamma;
+      sz = -dBeta;
+    } else {
+      sx = dGamma;
+      sz = dBeta;
+    }
+
+    const deadzone = 2.8;
+    const maxDeg = Math.max(9, 20 / sens);
+    const applyCurve = (v) => {
+      const av = Math.abs(v);
+      if (av <= deadzone) return 0;
+      const norm = Math.min(1, (av - deadzone) / (maxDeg - deadzone));
+      return Math.sign(v) * norm;
+    };
+
+    let tx = applyCurve(sx);
+    let tz = applyCurve(sz);
+    const len = Math.hypot(tx, tz);
+    if (len > 1) {
+      tx /= len;
+      tz /= len;
+    }
+
+    const alpha = 1 - Math.pow(0.0005, dt);
+    smoothX += (tx - smoothX) * alpha;
+    smoothZ += (tz - smoothZ) * alpha;
+    return { ix: smoothX, iz: smoothZ };
+  }
+
+  function onPointerDown(e) {
+    // When sensor isn't ready yet or in drag mode, support drag-move + short tap to slap/toss
+    if (mode === 'drag' || (mode === 'tilt' && !sensorSeen)) {
+      dragId = e.pointerId;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragStartTime = performance.now();
+      dragMoved = false;
+      dragIX = 0;
+      dragIZ = 0;
+      return;
+    }
+    // Active tilt or off mode: tap ANYWHERE to toss/slap with aim-assist immediately!
+    handleSmartAction(null, true);
+  }
+
+  function onPointerMove(e) {
+    if (dragId !== e.pointerId) return;
+    let dx = e.clientX - dragStartX;
+    let dy = e.clientY - dragStartY;
+    if (appEl && appEl.classList.contains('rot-locked-cw')) {
+      const tmp = dx; dx = dy; dy = -tmp;
+    } else if (appEl && appEl.classList.contains('rot-locked-ccw')) {
+      const tmp = dx; dx = -dy; dy = tmp;
+    }
+    const dist = Math.hypot(dx, dy);
+    if (dist > 14) dragMoved = true;
+    const maxRadius = 56;
+    if (dist > 8) {
+      const mag = Math.min(1, (dist - 8) / (maxRadius - 8));
+      dragIX = (dx / dist) * mag;
+      dragIZ = (dy / dist) * mag;
+    } else {
+      dragIX = 0;
+      dragIZ = 0;
+    }
+  }
+
+  function onPointerUp(e) {
+    if (dragId !== e.pointerId) return;
+    const elapsed = performance.now() - dragStartTime;
+    const wasTap = !dragMoved && elapsed < 320;
+    dragId = null;
+    dragIX = 0;
+    dragIZ = 0;
+    if (wasTap) {
+      handleSmartAction(null, true);
+    }
+  }
+
+  function onOrientationChange() {
+    applySoftwareRotationLock();
+    resize();
+    if (mode === 'tilt' && !rotLocked) {
+      pendingRecalibrate = true;
+      smoothX = 0;
+      smoothZ = 0;
+    }
+    updateUI();
+  }
+
+  window.addEventListener('orientationchange', onOrientationChange);
+  window.addEventListener('resize', () => {
+    if (rotLocked) applySoftwareRotationLock();
+  });
+  if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+    window.screen.orientation.addEventListener('change', onOrientationChange);
+  }
+
+  if ((hasOrientation || hasMotion) && !needsPermissionFn && mode === 'tilt') {
+    startListening();
+  }
+  updateUI();
+
+  return {
+    isTouch,
+    requestPermissionAndStart,
+    recalibrate,
+    toggleRotationLock,
+    setSensitivity,
+    cycleMode,
+    getMoveVector,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+  };
+})();
 
 // ============ INPUT EVENTS ============
 window.addEventListener('keydown', (e) => {
@@ -1216,14 +1719,20 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'Escape' || k === 'p') && !e.repeat) {
     e.preventDefault();
     togglePauseMenu();
+  } else if (gameMode === 'defense' && state === 'playing' && window.DefenseMode && !e.repeat) {
+    if (window.DefenseMode.handleKey(k)) {
+      e.preventDefault();
+      return;
+    }
   } else if (e.key === ' ') {
     e.preventDefault();
     if (!e.repeat) {
       if (state === 'paused') togglePauseMenu(false);
+      else if (gameMode === 'defense') startSelectedMode(true);
       else handleSmartAction(null);
     }
   } else if (k === 'r' && !e.repeat && state !== 'start') {
-    resetGame(true);
+    startSelectedMode(true);
   } else if (k === 'm' && !e.repeat) {
     SFX.toggleMusic();
   } else if (k === 'n' && !e.repeat) {
@@ -1243,15 +1752,36 @@ canvas.addEventListener('mousemove', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   SFX.unlock();
-  if (e.button !== 0 || state === 'paused') return;
+  if (state === 'paused') return;
+  if (gameMode === 'defense' && state === 'playing' && window.DefenseMode) {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    window.DefenseMode.handlePointerDown(mx, my);
+    return;
+  }
+  if (e.pointerType === 'touch') {
+    MOBILE.onPointerDown(e);
+    return;
+  }
+  if (e.button !== 0) return;
   const rect = canvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
   const worldPt = screenToIcePlane(currentCam, mx, my);
-  handleSmartAction(worldPt);
+  handleSmartAction(worldPt, false);
 });
 
-if (langBtn) langBtn.addEventListener('click', (e) => { e.stopPropagation(); I18N.cycleLang(); });
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') MOBILE.onPointerMove(e);
+});
+window.addEventListener('pointerup', (e) => {
+  if (e.pointerType === 'touch') MOBILE.onPointerUp(e);
+});
+window.addEventListener('pointercancel', (e) => {
+  if (e.pointerType === 'touch') MOBILE.onPointerUp(e);
+});
+
 if (menuBtn) menuBtn.addEventListener('click', () => { SFX.unlock(); togglePauseMenu(); });
 if (resumeBtn) resumeBtn.addEventListener('click', () => { SFX.unlock(); togglePauseMenu(false); });
 if (musicBtn) musicBtn.addEventListener('click', () => { SFX.unlock(); SFX.toggleMusic(); });
@@ -1268,9 +1798,107 @@ if (sfxVolSlider) {
     SFX.setSfxVolume(Number(e.target.value) / 100);
   });
 }
-restartBtn.addEventListener('click', () => { SFX.unlock(false); resetGame(true); });
-playBtn.addEventListener('click', () => { SFX.unlock(false); resetGame(true); });
-retryBtn.addEventListener('click', () => { SFX.unlock(false); resetGame(true); });
+if (tiltSensSlider) {
+  tiltSensSlider.addEventListener('input', (e) => {
+    MOBILE.setSensitivity(Number(e.target.value) / 100);
+  });
+}
+if (tiltModeBtn) {
+  tiltModeBtn.addEventListener('click', () => {
+    SFX.unlock();
+    MOBILE.cycleMode();
+  });
+}
+if (recalibrateBtn) {
+  recalibrateBtn.addEventListener('click', () => {
+    SFX.unlock();
+    MOBILE.requestPermissionAndStart().then(() => MOBILE.recalibrate());
+  });
+}
+if (rotLockBtn) {
+  rotLockBtn.addEventListener('click', () => {
+    SFX.unlock();
+    MOBILE.toggleRotationLock();
+  });
+}
+if (rotLockPauseBtn) {
+  rotLockPauseBtn.addEventListener('click', () => {
+    SFX.unlock();
+    MOBILE.toggleRotationLock();
+  });
+}
+// ============ MODE SWITCHER (CLASSIC <-> ANTARCTIC DEFENSE) ============
+let gameMode = 'classic'; // 'classic' | 'defense'
+const modeClassicBtn = document.getElementById('modeClassicBtn');
+const modeDefenseBtn = document.getElementById('modeDefenseBtn');
+const switchModeBtn = document.getElementById('switchModeBtn');
+const startGuideClassic = document.getElementById('startGuideClassic');
+const startGuideClassicMobile = document.getElementById('startGuideClassicMobile');
+const startGuideDefense = document.getElementById('startGuideDefense');
+
+function applyModeUI() {
+  const isDef = gameMode === 'defense';
+  if (modeClassicBtn) {
+    modeClassicBtn.classList.toggle('active', !isDef);
+    modeClassicBtn.setAttribute('aria-selected', String(!isDef));
+  }
+  if (modeDefenseBtn) {
+    modeDefenseBtn.classList.toggle('active', isDef);
+    modeDefenseBtn.setAttribute('aria-selected', String(isDef));
+  }
+  if (startGuideDefense) startGuideDefense.classList.toggle('hidden', !isDef);
+  if (startGuideClassic) startGuideClassic.classList.toggle('hidden', isDef);
+  if (startGuideClassicMobile) startGuideClassicMobile.classList.toggle('hidden', isDef);
+}
+
+function setGameMode(mode) {
+  gameMode = mode === 'defense' ? 'defense' : 'classic';
+  applyModeUI();
+  if (window.DefenseMode) {
+    window.DefenseMode.setActive(gameMode === 'defense' && state !== 'start');
+  }
+}
+
+function startSelectedMode(autoPlay = true) {
+  if (pauseOverlay) pauseOverlay.classList.add('hidden');
+  if (startOverlay) startOverlay.classList.add('hidden');
+  if (gameOverOverlay) gameOverOverlay.classList.add('hidden');
+  SFX.setPaused(false);
+  if (gameMode === 'defense' && window.DefenseMode) {
+    state = autoPlay ? 'playing' : 'start';
+    window.DefenseMode.bindDeps({ SFX, MOBILE, keys });
+    window.DefenseMode.setActive(true);
+    window.DefenseMode.reset();
+    SFX.setMusicMode('play');
+  } else {
+    if (window.DefenseMode) window.DefenseMode.setActive(false);
+    resetGame(autoPlay);
+  }
+}
+
+if (modeClassicBtn) modeClassicBtn.addEventListener('click', () => { SFX.unlock(); setGameMode('classic'); });
+if (modeDefenseBtn) modeDefenseBtn.addEventListener('click', () => { SFX.unlock(); setGameMode('defense'); });
+if (switchModeBtn) {
+  switchModeBtn.addEventListener('click', () => {
+    SFX.unlock();
+    const next = gameMode === 'classic' ? 'defense' : 'classic';
+    setGameMode(next);
+    startSelectedMode(true);
+  });
+}
+applyModeUI();
+
+restartBtn.addEventListener('click', () => { SFX.unlock(false); MOBILE.recalibrate(); startSelectedMode(true); });
+playBtn.addEventListener('click', () => {
+  SFX.unlock(false);
+  MOBILE.requestPermissionAndStart().then(() => MOBILE.recalibrate());
+  startSelectedMode(true);
+});
+retryBtn.addEventListener('click', () => {
+  SFX.unlock(false);
+  MOBILE.recalibrate();
+  startSelectedMode(true);
+});
 
 // ============ ENEMY SPAWNING (360°) ============
 function spawnEnemy() {
@@ -1425,6 +2053,12 @@ function update(rawDt) {
     if (keys['a'] || keys['arrowleft']) ix -= 1;
     if (keys['d'] || keys['arrowright']) ix += 1;
 
+    if (ix === 0 && iz === 0) {
+      const mv = MOBILE.getMoveVector(dt);
+      ix = mv.ix;
+      iz = mv.iz;
+    }
+
     const holding = fish.state === 'held';
     const accel = holding ? CONFIG.PLAYER_ACCEL_HOLD : CONFIG.PLAYER_ACCEL_FREE;
     const maxSpd = holding ? CONFIG.PLAYER_MAX_SPEED_HOLD : CONFIG.PLAYER_MAX_SPEED_FREE;
@@ -1432,11 +2066,13 @@ function update(rawDt) {
     const prevSpd = Math.hypot(player.vx, player.vz);
     if (ix !== 0 || iz !== 0) {
       const l = Math.hypot(ix, iz);
-      ix /= l; iz /= l;
+      const nx = ix / l;
+      const nz = iz / l;
+      const mag = Math.min(1, l);
 
       // Detect sharp braking/turning on ice -> snow shavings + skid trail!
-      if (prevSpd > 2.4) {
-        const align = (player.vx * ix + player.vz * iz) / prevSpd;
+      if (prevSpd > 2.4 && mag > 0.25) {
+        const align = (player.vx * nx + player.vz * nz) / prevSpd;
         if (align < 0.25) {
           addSnowSpray(player.x, player.z, player.vx, player.vz, 2);
           skidMarks.push({ x: player.x, z: player.z, life: 1.6, maxLife: 1.6 });
@@ -1444,10 +2080,10 @@ function update(rawDt) {
         }
       }
 
-      player.vx += ix * accel * dt;
-      player.vz += iz * accel * dt;
-      player.facingAngle = Math.atan2(iz, ix);
-      player.waddlePhase += dt * (holding ? 11 : 15);
+      player.vx += nx * mag * accel * dt;
+      player.vz += nz * mag * accel * dt;
+      player.facingAngle = Math.atan2(nz, nx);
+      player.waddlePhase += dt * (holding ? 11 : 15) * Math.max(0.45, mag);
     }
 
     // Downhill slide from 2-axis tilt
@@ -1512,8 +2148,13 @@ function update(rawDt) {
       player.vy = 1.4;
       const wp = iceToWorld(player.x, 0, player.z, tiltX, tiltZ);
       addSplash(wp[0], 0, wp[2], 20, '#e0f2fe', true);
-      addPopup(player.x, 1.3, player.z, I18N.t('pop.playerFall'), '#f87171', true);
-      triggerGameOver('fallPlayer', player.x, player.z, 'fall');
+      addPopup(player.x, 1.3, player.z, 'Á Á Á!!', '#f87171', true);
+      triggerGameOver(
+        'RƠI XUỐNG BIỂN!',
+        'TÕM!!',
+        'Bạn trượt chân khỏi tảng băng vào đúng tầm ngắm của Cá voi sát thủ!',
+        player.x, player.z, 'fall'
+      );
     }
   } else {
     player.vy -= 18 * dt;
@@ -1564,7 +2205,7 @@ function update(rawDt) {
           addScore(bonus);
           comboVal.textContent = `x${juggleCombo}`;
           comboPill.classList.remove('hidden');
-          addPopup(player.x, 2.25, player.z, I18N.t('pop.juggleBonus', { n: bonus }), '#fde047', true);
+          addPopup(player.x, 2.25, player.z, `TUNG HỨNG +${bonus}!`, '#fde047', true);
           if (fish.golden) {
             triggerGoldenShockwave(player.x, player.z);
           }
@@ -1572,7 +2213,7 @@ function update(rawDt) {
           juggleCombo = 0;
           fish.golden = false;
           comboPill.classList.add('hidden');
-          addPopup(player.x, 1.85, player.z, I18N.t('pop.caught'), '#67e8f9');
+          addPopup(player.x, 1.85, player.z, 'CHỤP ĐƯỢC!', '#67e8f9');
         }
         juggleKOs = 0;
         SFX.catchFish(juggleCombo);
@@ -1582,7 +2223,12 @@ function update(rawDt) {
           fish.state = 'lost';
           const wp = iceToWorld(fish.x, 0, fish.z, tiltX, tiltZ);
           addSplash(wp[0], 0, wp[2], 18, '#bae6fd', true);
-          triggerGameOver('fishAirLost', fish.x, fish.z);
+          triggerGameOver(
+            'RỚT CÁ XUỐNG BIỂN!',
+            'MẤT BỮA TRƯA!',
+            'Bạn tung con cá bay thẳng ra ngoài mép băng rơi tõm xuống biển rồi!',
+            fish.x, fish.z
+          );
         } else {
           fish.state = 'loose';
           fish.y = 0.22;
@@ -1592,7 +2238,7 @@ function update(rawDt) {
           juggleKOs = 0;
           comboPill.classList.add('hidden');
           SFX.flop();
-          addPopup(fish.x, 1.3, fish.z, I18N.t('pop.missed'), '#f87171', true);
+          addPopup(fish.x, 1.3, fish.z, 'HỨNG HỤT! VỚT GẤP!', '#f87171', true);
           updateActionBanner();
         }
       }
@@ -1630,11 +2276,11 @@ function update(rawDt) {
           triggerSlowMo(0.24, 0.38);
           addScore(2);
           addStarburst(fish.x, 0.8, fish.z, '#4ade80', 1.3);
-          addPopup(player.x, 2.2, player.z, I18N.t('pop.clutchScoop'), '#4ade80', true);
+          addPopup(player.x, 2.2, player.z, 'VỚT PHÚT CHÓT +2!', '#4ade80', true);
           SFX.catchFish(4, true);
         } else {
           SFX.catchFish(0, false);
-          addPopup(player.x, 1.7, player.z, I18N.t('pop.gotBack'), '#4ade80');
+          addPopup(player.x, 1.7, player.z, 'VỚT LẠI ĐƯỢC RỒI!', '#4ade80');
         }
         updateActionBanner();
       }
@@ -1644,7 +2290,12 @@ function update(rawDt) {
       fish.state = 'lost';
       const wp = iceToWorld(fish.x, 0, fish.z, tiltX, tiltZ);
       addSplash(wp[0], 0, wp[2], 20, '#bae6fd', true);
-      triggerGameOver('fishSlidOff', fish.x, fish.z);
+      triggerGameOver(
+        'CÁ TRƯỢT XUỐNG BIỂN!',
+        'TÕM!!',
+        'Con cá giãy đành đạch trượt theo tảng băng nghiêng rơi mất xuống biển rồi!',
+        fish.x, fish.z
+      );
     }
   } else if (fish.state === 'stolen' && fish.thief) {
     const t = fish.thief;
@@ -1700,8 +2351,13 @@ function update(rawDt) {
           seagull.stoleFish = true;
           fish.state = 'lost';
           SFX.screech();
-          addPopup(seagull.x, seagull.y + 0.9, seagull.z, I18N.t('pop.snatched'), '#ef4444', true);
-          triggerGameOver('seagullStole', seagull.x, seagull.z, 'stolen');
+          addPopup(seagull.x, seagull.y + 0.9, seagull.z, 'QUẮP ĐƯỢC CÁ RỒI!!', '#ef4444', true);
+          triggerGameOver(
+            'HẢI ÂU QUẮP MẤT CÁ!',
+            'BỊ CƯỚP TRÊN KHÔNG!',
+            'Thấy báo động Chim hải âu thì nhớ ôm chặt cá, đừng tung lên trời nhé!',
+            seagull.x, seagull.z, 'stolen'
+          );
         }
       }
 
@@ -1759,7 +2415,7 @@ function update(rawDt) {
           SFX.sealArrive();
           SFX.creak();
           addSnowSpray(e.x, e.z, 0, 0, 10);
-          addPopup(e.x, 1.7, e.z, I18N.t('pop.sealLand'), '#fbbf24', true);
+          addPopup(e.x, 1.7, e.z, 'RẦM! HẢI CẨU!', '#fbbf24', true);
         }
       }
       continue;
@@ -1785,7 +2441,7 @@ function update(rawDt) {
             other.knockedByPlayer = true;
             addStarburst(other.x, 1.0, other.z, '#4ade80', 1.25);
             addFeathers(other.x, 0.8, other.z, 8);
-            addPopup(other.x, 2.0, other.z, I18N.t('pop.bowling'), '#4ade80', true);
+            addPopup(other.x, 2.0, other.z, 'BOWLING!', '#4ade80', true);
             hitstop = 0.045;
             camZoom = Math.min(1.12, camZoom + 0.04);
             SFX.slap();
@@ -1808,10 +2464,11 @@ function update(rawDt) {
           const pts = e.type === 'seal' ? 3 : 1;
           addScore(pts);
           if (fish.state === 'airborne') juggleKOs++;
-          addPopup(e.x, 1.1, e.z, I18N.t('pop.splashPts', { n: pts }), '#38bdf8');
+          addPopup(e.x, 1.1, e.z, e.type === 'seal' ? 'TÕM! +3' : 'TÕM! +1', '#38bdf8');
           // Occasional Orca comedic cheer!
           if (Math.random() < 0.35 || e.type === 'seal') {
-            addPopup(e.x * 1.15, 0.5, e.z * 1.15, `🐋 ${I18N.tRandom('pool.orca')}`, '#bae6fd');
+            const q = ORCA_QUOTES[Math.floor(Math.random() * ORCA_QUOTES.length)];
+            addPopup(e.x * 1.15, 0.5, e.z * 1.15, `🐋 ${q}`, '#bae6fd');
           }
         }
         enemies.splice(i, 1);
@@ -1885,7 +2542,7 @@ function update(rawDt) {
         fish.thief = e;
         SFX.bump();
         SFX.stealLaugh();
-        addPopup(e.x, 1.9, e.z, I18N.t('pop.thiefGrab'), '#ef4444', true);
+        addPopup(e.x, 1.9, e.z, 'HEHE! CÁ CỦA TAO!', '#ef4444', true);
         updateActionBanner();
       }
     }
@@ -1922,10 +2579,10 @@ function update(rawDt) {
           fish.vy = 4.5;
           player.pickupCooldown = 0.45;
           addStarburst(player.x, 0.9, player.z, '#f87171', 1.15);
-          addPopup(player.x, 2.0, player.z, I18N.t('pop.knockedLoose'), '#ef4444', true);
+          addPopup(player.x, 2.0, player.z, 'BỊ HÚC VĂNG CÁ!!', '#ef4444', true);
           updateActionBanner();
         } else {
-          addPopup(player.x, 1.6, player.z, I18N.t('pop.slippery'), '#fb923c');
+          addPopup(player.x, 1.6, player.z, 'ỐI TRƠN!', '#fb923c');
         }
       }
     }
@@ -1936,7 +2593,12 @@ function update(rawDt) {
         fish.state = 'lost';
         const wp = iceToWorld(e.x, 0, e.z, tiltX, tiltZ);
         addSplash(wp[0], 0, wp[2], 20, '#e0f2fe', true);
-        triggerGameOver('thiefEscaped', e.x, e.z, 'stolen');
+        triggerGameOver(
+          'CÁ BỊ CƯỚP MẤT!',
+          'MẤT TRẮNG!!',
+          'Thằng cánh cụt báo thủ đã cười đểu tha con cá nhảy xuống biển tẩu thoát rồi!',
+          e.x, e.z, 'stolen'
+        );
       } else {
         e.state = 'knocked';
         e.vy = 1.2;
@@ -2192,7 +2854,7 @@ function pushFishShadowAndLanding(decalList, cam) {
     ctx.fillStyle = onIce ? '#fef08a' : '#fca5a5';
     ctx.font = 'bold 12px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(I18N.t(onIce ? 'canvas.catchHere' : 'canvas.fallIntoSea'), 0, -outerR * 0.62);
+    ctx.fillText(onIce ? 'HỨNG Ở ĐÂY!' : 'SẮP RƠI XUỐNG BIỂN!', 0, -outerR * 0.62);
     ctx.restore();
   });
 }
@@ -2433,7 +3095,7 @@ function pushSeal(drawList, decalList, cam, e) {
       ctx.fillStyle = '#fde047';
       ctx.font = `bold ${Math.max(11, Math.round(s * 0.22))}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(I18N.t('canvas.heavySeal'), 0, -s * 0.72);
+      ctx.fillText('⚖ NẶNG!', 0, -s * 0.72);
       ctx.restore();
     },
   });
@@ -2904,9 +3566,9 @@ function draw() {
     ctx.textAlign = 'center';
     ctx.strokeStyle = 'rgba(7, 24, 42, 0.92)';
     ctx.lineWidth = 4.5;
-    ctx.strokeText(pop.text, 0, 0, W * 0.7);
+    ctx.strokeText(pop.text, 0, 0);
     ctx.fillStyle = pop.color;
-    ctx.fillText(pop.text, 0, 0, W * 0.7);
+    ctx.fillText(pop.text, 0, 0);
     ctx.restore();
   }
 
@@ -2926,18 +3588,15 @@ let lastTime = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
-  update(dt);
-  draw();
+  if (gameMode === 'defense' && window.DefenseMode && window.DefenseMode.isActive()) {
+    window.DefenseMode.update(dt);
+    window.DefenseMode.draw(ctx, W, H);
+  } else {
+    update(dt);
+    draw();
+  }
   requestAnimationFrame(loop);
 }
 
-I18N.onChange(() => {
-  SFX.syncMuteButtons();
-  if (state === 'gameover' && lastGameOverKey) {
-    renderGameOverText(lastGameOverKey);
-  }
-});
-I18N.init();
-SFX.syncMuteButtons();
 resetGame(false);
 requestAnimationFrame(loop);

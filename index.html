@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>CÁ CỦA TAO! — 3D Penguin Iceberg</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -20,24 +20,22 @@
     <header class="hud-top">
       <div class="hud-left">
         <div id="comboPill" class="stat-pill combo hidden">
-          <span class="label" data-i18n="hud.juggle">TUNG HỨNG</span>
+          <span class="label">TUNG HỨNG</span>
           <span id="comboVal" class="value">x2</span>
         </div>
       </div>
 
       <div class="hud-group right">
-        <!-- Quick Language Switcher (works everywhere, even on Start/Game Over!) -->
-        <button id="langBtn" class="lang-btn" data-i18n-title="hud.langTitle" title="Đổi ngôn ngữ" aria-label="Switch Language">
-          <span class="lang-flag" aria-hidden="true">🇻🇳</span>
-          <span class="lang-code">VI</span>
+        <button id="rotLockBtn" class="menu-btn rot-lock-btn" title="Khóa xoay màn hình" aria-label="Khóa xoay màn hình">
+          <span id="rotLockIcon" class="rot-lock-icon" aria-hidden="true">🔓</span>
+          <span id="rotLockText" class="menu-text">XOAY</span>
         </button>
-
         <!-- Single Menu Button (opens Pause / Settings modal) -->
-        <button id="menuBtn" class="menu-btn" data-i18n-title="hud.menuTitle" title="Menu &amp; Cài đặt (ESC / P)" aria-label="Menu">
+        <button id="menuBtn" class="menu-btn" title="Menu &amp; Cài đặt (ESC / P)" aria-label="Menu">
           <span class="menu-bars" aria-hidden="true">
             <span></span><span></span><span></span>
           </span>
-          <span class="menu-text" data-i18n="hud.menu">MENU</span>
+          <span class="menu-text">MENU</span>
         </button>
       </div>
     </header>
@@ -47,20 +45,73 @@
       <img class="warn-cap cap-l" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0043.png" alt="" />
       <div class="warn-mid">
         <img class="pixel-icon alert-icon" src="kenney_ui-pack-pixel-adventure/Tiles/Small tiles/Thick outline/tile_0077.png" alt="!" />
-        <span data-i18n="hud.seagullWarn">HẢI ÂU SÀ NGANG — ĐỪNG TUNG CÁ!</span>
+        <span>HẢI ÂU SÀ NGANG — ĐỪNG TUNG CÁ!</span>
         <img class="pixel-icon alert-icon" src="kenney_ui-pack-pixel-adventure/Tiles/Small tiles/Thick outline/tile_0077.png" alt="!" />
       </div>
       <img class="warn-cap cap-r" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0045.png" alt="" />
     </div>
 
+    <!-- Defense Mode HUD (hidden in Classic mode) -->
+    <div id="tdHud" class="td-hud hidden">
+      <div class="stat-pill td-pill">
+        <span class="label">ĐỢT</span>
+        <span id="tdWaveVal" class="value">1</span>
+      </div>
+      <div class="stat-pill td-pill td-hp-pill">
+        <span class="label">KHO CÁ</span>
+        <span id="tdHpVal" class="value">100/100</span>
+      </div>
+      <div class="stat-pill td-pill td-gold-pill">
+        <span class="label">CÁ TUYẾT</span>
+        <span id="tdGoldVal" class="value">75</span>
+      </div>
+      <div class="stat-pill td-pill td-weapon-pill">
+        <span class="label">VŨ KHÍ</span>
+        <span id="tdWeaponVal" class="value">Gậy Băng Lv.1</span>
+      </div>
+      <button id="tdNextWaveBtn" class="secondary-btn td-next-btn hidden" type="button">▶ ĐỢT TIẾP</button>
+    </div>
+
+    <!-- Wave Weapon Evolution Picker -->
+    <div id="tdWeaponOverlay" class="overlay hidden">
+      <div class="modal-wrap td-evo-wrap">
+        <div class="modal-ribbon">
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0043.png" alt="" />
+          <div class="ribbon-mid">
+            <span id="tdEvoTitle" class="ribbon-text">NÂNG CẤP VŨ KHÍ!</span>
+          </div>
+          <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0045.png" alt="" />
+        </div>
+        <div class="modal-card parchment-card td-evo-card">
+          <p class="td-evo-sub">Qua đợt rồi! Chọn 1 tiến hóa tự nhiên cho gậy băng của bạn:</p>
+          <div id="tdEvoGrid" class="td-evo-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Defense Mode Trap Build / Upgrade Dock -->
+    <div id="tdShop" class="td-shop hidden">
+      <div class="td-shop-header">
+        <span id="tdPadLabel">CHỌN Ô ĐẶT BẪY</span>
+        <div class="td-shop-actions-top">
+          <button id="tdRepairBtn" class="td-mini-btn" type="button" title="Sửa Kho cá (+25 HP)">🛠️ Sửa (25)</button>
+          <button id="tdCloseShopBtn" class="td-mini-btn td-close-btn" type="button" aria-label="Đóng">✕</button>
+        </div>
+      </div>
+      <div id="tdShopGrid" class="td-shop-grid"></div>
+    </div>
+
     <!-- Compact Bottom Controls Hint -->
     <footer class="hud-bottom">
-      <div class="controls-bar">
-        <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> <span data-i18n="controls.move">Di chuyển</span></span>
+      <div class="controls-bar controls-desktop">
+        <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> Di chuyển</span>
         <span class="sep">•</span>
-        <span><kbd>SPACE</kbd> / <kbd>Click</kbd> <span data-i18n="controls.action">Tung cá / Tát</span></span>
+        <span><kbd>SPACE</kbd> / <kbd>Click</kbd> Tung cá / Tát</span>
         <span class="sep">•</span>
-        <span><kbd>ESC</kbd> <span data-i18n="controls.menu">Menu</span></span>
+        <span><kbd>ESC</kbd> Menu</span>
+      </div>
+      <div class="controls-bar controls-mobile">
+        <span id="mobileHintText">📱 Nghiêng máy di chuyển • Chạm màn hình tung / tát</span>
       </div>
     </footer>
 
@@ -70,18 +121,41 @@
         <div class="modal-ribbon">
           <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0043.png" alt="" />
           <div class="ribbon-mid">
-            <span class="ribbon-text" data-i18n="start.title">🐧 CÁ CỦA TAO! 🐟</span>
+            <span class="ribbon-text">🐧 CÁ CỦA TAO! 🐟</span>
           </div>
           <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0045.png" alt="" />
         </div>
 
         <div class="modal-card parchment-card">
-          <div class="compact-guide">
-            <p data-i18n-html="start.guide1Html"><kbd>WASD</kbd> di chuyển • <kbd>SPACE</kbd> / <kbd>Click</kbd> ôm cá → <strong>tung</strong>, rảnh tay → <strong>tát</strong></p>
-            <p data-i18n-html="start.guide2Html">🦅 Thấy hải âu → <strong>ôm chặt cá</strong> • 🧊 Đừng để nghiêng rơi xuống biển!</p>
+          <div class="mode-switcher" role="tablist" aria-label="Chọn chế độ chơi">
+            <button id="modeClassicBtn" class="mode-tab active" type="button" role="tab" aria-selected="true">
+              🧊 CỔ ĐIỂN
+            </button>
+            <button id="modeDefenseBtn" class="mode-tab" type="button" role="tab" aria-selected="false">
+              🏰 THỦ THÀNH
+            </button>
           </div>
 
-          <button id="playBtn" class="primary-btn" data-i18n="start.playBtn">CHƠI NGAY (SPACE)</button>
+          <div class="compact-guide guide-desktop" id="startGuideClassic">
+            <p><kbd>WASD</kbd> di chuyển • <kbd>SPACE</kbd> / <kbd>Click</kbd> ôm cá → <strong>tung</strong>, rảnh tay → <strong>tát</strong></p>
+            <p>🦅 Thấy hải âu → <strong>ôm chặt cá</strong> • 🧊 Đừng để nghiêng rơi xuống biển!</p>
+          </div>
+          <div class="compact-guide guide-mobile" id="startGuideClassicMobile">
+            <p>📱 <strong>Nghiêng máy</strong> để di chuyển <em>(tự hỗ trợ kéo chạm nếu bị chặn cảm biến)</em></p>
+            <p>👆 <strong>Chạm màn hình</strong>: ôm cá → <strong>tung</strong> • rảnh tay → <strong>tát</strong></p>
+            <p>🦅 Thấy hải âu → <strong>ôm chặt cá</strong> • 🔒 Có nút <strong>Khóa xoay</strong> góc phải</p>
+          </div>
+
+          <div class="compact-guide guide-defense hidden" id="startGuideDefense">
+            <p>🏰 Bảo vệ <strong>Kho Cá</strong> giữa phòng băng 4 cổng bằng <strong>Gậy Băng</strong> &amp; bẫy tự nhiên!</p>
+            <p>📍 <strong>Click/Chạm ô băng sáng</strong> đặt &amp; nâng cấp: <strong>Nhũ Băng</strong>, <strong>Mạch Tuyết</strong>, <strong>Hốc Gió</strong>, <strong>Mầm Cực Quang</strong></p>
+            <p>🪄 Qua mỗi đợt được <strong>nâng cấp / tiến hóa gậy băng</strong> • Quái cũng có thể mang <em>vũ khí tự nhiên</em>!</p>
+          </div>
+
+          <button id="playBtn" class="primary-btn">
+            <span class="label-desktop">CHƠI NGAY (SPACE)</span>
+            <span class="label-mobile">CHƠI NGAY</span>
+          </button>
         </div>
       </div>
     </div>
@@ -92,7 +166,7 @@
         <div class="modal-ribbon">
           <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0043.png" alt="" />
           <div class="ribbon-mid ribbon-mid-compact">
-            <span class="ribbon-text" data-i18n="pause.title">TẠM DỪNG</span>
+            <span class="ribbon-text">TẠM DỪNG</span>
           </div>
           <img class="ribbon-cap" src="kenney_ui-pack-pixel-adventure/Tiles/Large tiles/Thick outline/tile_0045.png" alt="" />
         </div>
@@ -102,25 +176,46 @@
             <div class="setting-row">
               <div class="setting-label">
                 <span>🎵</span>
-                <strong data-i18n="settings.music">Nhạc nền</strong>
+                <strong>Nhạc nền</strong>
               </div>
-              <input id="musicVolSlider" class="pixel-slider" type="range" min="0" max="100" value="100" data-i18n-aria="settings.musicAria" aria-label="Âm lượng nhạc nền" />
-              <button id="musicBtn" class="toggle-btn" data-i18n-title="settings.musicTitle" title="Bật/Tắt nhạc nền (M)">BẬT</button>
+              <input id="musicVolSlider" class="pixel-slider" type="range" min="0" max="100" value="100" aria-label="Âm lượng nhạc nền" />
+              <button id="musicBtn" class="toggle-btn" title="Bật/Tắt nhạc nền (M)">BẬT</button>
             </div>
 
             <div class="setting-row">
               <div class="setting-label">
                 <span>🔊</span>
-                <strong data-i18n="settings.sfx">Âm thanh</strong>
+                <strong>Âm thanh</strong>
               </div>
-              <input id="sfxVolSlider" class="pixel-slider" type="range" min="0" max="100" value="100" data-i18n-aria="settings.sfxAria" aria-label="Âm lượng hiệu ứng" />
-              <button id="soundBtn" class="toggle-btn" data-i18n-title="settings.sfxTitle" title="Bật/Tắt hiệu ứng (N)">BẬT</button>
+              <input id="sfxVolSlider" class="pixel-slider" type="range" min="0" max="100" value="100" aria-label="Âm lượng hiệu ứng" />
+              <button id="soundBtn" class="toggle-btn" title="Bật/Tắt hiệu ứng (N)">BẬT</button>
+            </div>
+
+            <div class="setting-row setting-row-tilt">
+              <div class="setting-label">
+                <span>📱</span>
+                <strong>Cảm biến</strong>
+              </div>
+              <input id="tiltSensSlider" class="pixel-slider" type="range" min="40" max="200" value="100" aria-label="Độ nhạy nghiêng" />
+              <button id="tiltModeBtn" class="toggle-btn tilt-mode-btn" title="Đổi chế độ điều khiển di động">NGHIÊNG</button>
+            </div>
+
+            <div class="tilt-tools">
+              <div class="tilt-tools-row">
+                <button id="recalibrateBtn" class="secondary-btn recalibrate-btn" type="button">⌖ ĐẶT LẠI GÓC</button>
+                <button id="rotLockPauseBtn" class="secondary-btn recalibrate-btn" type="button">🔓 TỰ XOAY</button>
+              </div>
+              <div id="tiltStatus" class="tilt-status">Giữ máy thoải mái rồi nhấn đặt lại góc</div>
             </div>
           </div>
 
           <div class="pause-actions">
-            <button id="resumeBtn" class="primary-btn" data-i18n="pause.resume">TIẾP TỤC</button>
-            <button id="restartBtn" class="secondary-btn" data-i18n="pause.restart">↻ CHƠI LẠI (R)</button>
+            <button id="resumeBtn" class="primary-btn">TIẾP TỤC</button>
+            <button id="switchModeBtn" class="secondary-btn" type="button">⇄ ĐỔI CHẾ ĐỘ CHƠI</button>
+            <button id="restartBtn" class="secondary-btn">
+              <span class="label-desktop">↻ CHƠI LẠI (R)</span>
+              <span class="label-mobile">↻ CHƠI LẠI</span>
+            </button>
           </div>
         </div>
       </div>
@@ -143,28 +238,31 @@
 
           <div class="summary-row">
             <div class="summary-stat">
-              <span data-i18n="go.statScore">ĐIỂM</span>
+              <span>ĐIỂM</span>
               <strong id="goScore">0</strong>
             </div>
             <div class="summary-stat">
-              <span data-i18n="go.statBest">KỶ LỤC</span>
+              <span>KỶ LỤC</span>
               <strong id="goBest">0</strong>
             </div>
             <div class="summary-stat">
-              <span data-i18n="go.statKOs">ĐỊCH BỊ TÁT</span>
+              <span>ĐỊCH BỊ TÁT</span>
               <strong id="goKOs">0</strong>
             </div>
           </div>
 
-          <div id="newBestTag" class="new-best-tag hidden" data-i18n="go.newBest">★ KỶ LỤC MỚI!! ★</div>
+          <div id="newBestTag" class="new-best-tag hidden">★ KỶ LỤC MỚI!! ★</div>
 
-          <button id="retryBtn" class="primary-btn" data-i18n="go.retryBtn">CHƠI LẠI NGAY (SPACE / R)</button>
+          <button id="retryBtn" class="primary-btn">
+            <span class="label-desktop">CHƠI LẠI NGAY (SPACE / R)</span>
+            <span class="label-mobile">CHƠI LẠI NGAY</span>
+          </button>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="i18n.js"></script>
+  <script src="defense.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
